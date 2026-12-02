@@ -55,6 +55,73 @@ def upcoming(df: pd.DataFrame, today) -> pd.DataFrame:
     return df[df["target_date"] > pd.Timestamp(today).normalize()].reset_index(drop=True)
 
 
+ORDER_LOTS = [180, 360]  # 製麺所への注文は3種合計で180玉単位
+ORDER_STEP = 10          # 麺種ごとの内訳は10玉単位にそろえる(過去の請求書もすべて10玉単位)
+
+
+def recommend_order(df: pd.DataFrame, stock: dict, delivery_date, lot: int) -> dict:
+    """
+    lot 玉(3種合計)を注文するとき、麺種ごとに何玉ずつ頼むかを返す。
+
+    - df は今日より後の予測(upcoming の戻り値)。stock は今日の営業が終わったあとの在庫
+    - 納品日の前日までは在庫から使い、納品日の朝に届くとみなす
+    - 内訳は、3種がなるべく同じ時点で切れるように割り振る。納品日から先の需要を積み上げていき、
+      3種の不足の合計がちょうど lot になる時点(1日の途中も含む)の不足量を内訳にする
+    - 予測の範囲の最後まで持ってもまだ余る分は、予測期間の需要の比率で割り振る
+    - 最後に10玉単位にそろえる(合計は lot のまま)
+    """
+    delivery_date = pd.Timestamp(delivery_date).normalize()
+    before = df[df["target_date"] < delivery_date]
+    after = df[df["target_date"] >= delivery_date]
+    # 納品日の時点の在庫。納品前に切れる分は取り戻せないので0で止める
+    left = {n: max(0.0, stock.get(n, 0) - before[n].sum()) for n in NOODLES}
+    demand = {n: after[n].tolist() for n in NOODLES}
+    days = len(after)
+
+    def need_at(t: float) -> dict:
+        """納品日から t 日分(小数も可)を賄うのに、在庫に加えて要る玉数。"""
+        whole, frac = int(t), t - int(t)
+        out = {}
+        for n in NOODLES:
+            used = sum(demand[n][:whole]) + (demand[n][whole] * frac if whole < days else 0.0)
+            out[n] = max(0.0, used - left[n])
+        return out
+
+    if days == 0 or sum(need_at(days).values()) <= lot:
+        alloc = need_at(days)
+        spare = lot - sum(alloc.values())
+        weights = {n: sum(demand[n]) for n in NOODLES}
+        if sum(weights.values()) == 0:
+            weights = {n: 1.0 for n in NOODLES}
+        alloc = {n: alloc[n] + spare * weights[n] / sum(weights.values()) for n in NOODLES}
+    else:
+        lo, hi = 0.0, float(days)
+        for _ in range(50):
+            mid = (lo + hi) / 2
+            if sum(need_at(mid).values()) <= lot:
+                lo = mid
+            else:
+                hi = mid
+        alloc = need_at(lo)
+        spare = lot - sum(alloc.values())
+        # 二分探索の誤差の分は、その時点の需要の比率で足す
+        i = min(int(lo), days - 1)
+        weights = {n: demand[n][i] for n in NOODLES}
+        total_w = sum(weights.values()) or 1.0
+        alloc = {n: alloc[n] + spare * weights[n] / total_w for n in NOODLES}
+    return round_to_step(alloc, lot, ORDER_STEP)
+
+
+def round_to_step(alloc: dict, total: int, step: int) -> dict:
+    """alloc を step 単位に丸める。合計が total になるよう、端数の大きい順に step を足す。"""
+    units = {n: alloc[n] / step for n in alloc}
+    out = {n: int(units[n]) for n in alloc}
+    rest = total // step - sum(out.values())
+    for n in sorted(alloc, key=lambda n: units[n] - int(units[n]), reverse=True)[:rest]:
+        out[n] += 1
+    return {n: out[n] * step for n in alloc}
+
+
 def period_total(df: pd.DataFrame, start_index: int, days: int) -> dict:
     """
     start_index 行目から days 行分(= days 営業日分。シートに定休日の行は無い)の合計を返す。

@@ -7,7 +7,9 @@ import unittest
 
 import pandas as pd
 
-from src.components.utils.demand_forecast.DemandForecastUtils import period_total, to_frame, upcoming
+from src.components.utils.demand_forecast.DemandForecastUtils import (
+    period_total, recommend_order, round_to_step, to_frame, upcoming,
+)
 
 HEADER = ["target_date", "forecast_date", "actual_last_date", "細麺", "中太麺", "平打ち麺", "白味噌", "赤味噌"]
 VALUES = [
@@ -65,6 +67,59 @@ class TestPeriodTotal(unittest.TestCase):
     def test_range_past_the_end_is_clipped(self):
         total = period_total(self.df, 2, 10)
         self.assertEqual(total["細麺"], 54)
+
+
+def _daily(rows):
+    """[(日付, 細麺, 中太麺, 平打ち麺), ...] から upcoming と同じ形の表を作る。"""
+    return pd.DataFrame({
+        "target_date": pd.to_datetime([r[0] for r in rows]),
+        "細麺": [r[1] for r in rows], "中太麺": [r[2] for r in rows], "平打ち麺": [r[3] for r in rows],
+        "杯数": [r[1] + r[2] + r[3] for r in rows],
+    })
+
+
+class TestRecommendOrder(unittest.TestCase):
+
+    # 毎日 細麺50・中太麺30・平打ち麺10 を使う(合計90玉)
+    DF = _daily([(d, 50.0, 30.0, 10.0) for d in
+                 ["2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-09", "2026-12-10"]])
+
+    def test_total_is_lot_and_step_is_10(self):
+        for lot in (180, 360):
+            order = recommend_order(self.DF, {"細麺": 60, "中太麺": 40, "平打ち麺": 20}, "2026-12-05", lot)
+            self.assertEqual(sum(order.values()), lot)
+            self.assertTrue(all(v % 10 == 0 for v in order.values()))
+
+    def test_no_stock_follows_demand_ratio(self):
+        # 在庫0なら、需要の比率 50:30:10 のとおり
+        order = recommend_order(self.DF, {"細麺": 0, "中太麺": 0, "平打ち麺": 0}, "2026-12-03", 180)
+        self.assertEqual(order, {"細麺": 100, "中太麺": 60, "平打ち麺": 20})
+
+    def test_stock_left_at_delivery_reduces_that_noodle(self):
+        # 納品日(12/5)の前に2日分使い、納品時の在庫は 細麺100・中太麺0・平打ち麺0。
+        # 3種が同時に切れるのは納品から 280/90 ≒ 3.11日後で、そのとき要るのは
+        # 細麺 50×3.11−100 ≒ 56、中太麺 30×3.11 ≒ 93、平打ち麺 10×3.11 ≒ 31 → 10玉単位で 60/90/30
+        order = recommend_order(self.DF, {"細麺": 200, "中太麺": 60, "平打ち麺": 20}, "2026-12-05", 180)
+        self.assertEqual(order, {"細麺": 60, "中太麺": 90, "平打ち麺": 30})
+
+    def test_shortage_before_delivery_is_not_carried_over(self):
+        # 納品前に切れた分(マイナスの在庫)は取り戻せないので、0から数える
+        short = recommend_order(self.DF, {"細麺": 0, "中太麺": 0, "平打ち麺": 0}, "2026-12-05", 180)
+        zero = recommend_order(self.DF, {"細麺": 0, "中太麺": 0, "平打ち麺": 0}, "2026-12-03", 180)
+        self.assertEqual(short, zero)
+
+    def test_lot_beyond_forecast_range(self):
+        # 予測の最後まで持っても余る分は、需要の比率で割り振る
+        order = recommend_order(self.DF.iloc[:1], {"細麺": 0, "中太麺": 0, "平打ち麺": 0}, "2026-12-03", 360)
+        self.assertEqual(sum(order.values()), 360)
+        self.assertEqual(order, {"細麺": 200, "中太麺": 120, "平打ち麺": 40})
+
+
+class TestRoundToStep(unittest.TestCase):
+
+    def test_keeps_total(self):
+        self.assertEqual(round_to_step({"a": 33.4, "b": 33.3, "c": 33.3}, 100, 10), {"a": 40, "b": 30, "c": 30})
+        self.assertEqual(round_to_step({"a": 0.0, "b": 180.0, "c": 0.0}, 180, 10), {"a": 0, "b": 180, "c": 0})
 
 
 if __name__ == "__main__":

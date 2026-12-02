@@ -1,20 +1,23 @@
 """
 麺の需要予測ページ。この先 N 営業日で、3種の麺がそれぞれ何玉要るかを出す。
+下の「発注」では、今の在庫と納品日から、180玉単位のおすすめ発注玉数を出す。
 """
 import pandas as pd
 import streamlit as st
 
 from src.components.charts.demand_forecast.DemandForecastCharts import DemandForecastCharts, date_label
 from src.components.utils.demand_forecast.DemandForecastUtils import (
-    NOODLES, load_forecast, period_total, upcoming,
+    NOODLES, ORDER_LOTS, load_forecast, period_total, recommend_order, upcoming,
 )
 
 DEFAULT_DAYS = 3
+DELIVERY_LEAD_DAYS = 3  # 製造の前日準備・製造と梱包・配送で1日ずつ
 NOTE = "※ あくまで予想です。限定メニューや賄いで、必要な麺の量は変わります。賄いの分は含みません。"
 
 
 def show():
-    df = upcoming(load_forecast(), pd.Timestamp.now(tz="Asia/Tokyo").tz_localize(None))
+    today = pd.Timestamp.now(tz="Asia/Tokyo").tz_localize(None).normalize()
+    df = upcoming(load_forecast(), today)
     if df.empty:
         st.info("予測がまだありません。")
         return
@@ -39,6 +42,31 @@ def show():
 
     DemandForecastCharts().plot_daily_noodles(df, start_index, days)
     st.caption(NOTE)
+
+    _order_section(df, today)
+
+
+def _order_section(df: pd.DataFrame, today: pd.Timestamp):
+    st.write("#### 発注")
+    st.write("今の在庫")
+    stock_cols = st.columns(3)
+    stock = {
+        n: col.number_input(n, min_value=0, value=0, step=1, key=f"stock_{n}",
+                            help="今日の営業が終わったあとの残り玉数")
+        for col, n in zip(stock_cols, NOODLES)
+    }
+    first, last = df["target_date"].min().date(), df["target_date"].max().date()
+    default = min(max((today + pd.Timedelta(days=DELIVERY_LEAD_DAYS)).date(), first), last)
+    delivery = st.date_input("納品日", value=default, min_value=first, max_value=last,
+                             format="YYYY/MM/DD", help="注文から納品まで、ふつうは3日かかる")
+    st.caption(f"納品日: {date_label(delivery)}")
+
+    st.write("おすすめ発注玉数")
+    lines = []
+    for lot in ORDER_LOTS:
+        order = recommend_order(df, stock, delivery, lot)
+        lines.append(f"**{lot}玉**　" + " / ".join(f"{n} {order[n]}" for n in NOODLES))
+    st.markdown("  \n".join(lines))
 
 
 def _cards_html(cards) -> str:
