@@ -13,10 +13,6 @@ from src.components.utils.demand_forecast.DemandForecastUtils import (
 DEFAULT_DAYS = 3
 DELIVERY_LEAD_DAYS = 3  # 製造の前日準備・製造と梱包・配送で1日ずつ
 NOTE = "※ あくまで予想です。限定メニューや賄いで、必要な麺の量は変わります。賄いの分は含みません。"
-CARDS_NOTE = (
-    "玉数は、麺種ごとに期間の合計を出してから1玉単位に切り上げています。"
-    "「3種の合計」はその3つを足した数です(例: 12.4玉と14.6玉 → 13 + 15 = 28玉)。"
-)
 
 
 def show():
@@ -44,7 +40,6 @@ def show():
     cards = [(n, f"{total[n]}", "玉") for n in NOODLES]
     cards += [("3種の合計", f"{total['合計']}", "玉")]
     st.html(_cards_html(cards))
-    st.caption(CARDS_NOTE)
 
     DemandForecastCharts().plot_daily_noodles(df, start_index, days)
     st.caption(NOTE)
