@@ -17,7 +17,6 @@ NOTE = "※ あくまで予想です。限定メニューや賄いで、必要�
 CARDS_NOTE = (
     "玉数は、麺種ごとに期間の合計を出してから1玉単位に切り上げています。"
     "「3種の合計」はその3つを足した数です(例: 12.4玉と14.6玉 → 13 + 15 = 28玉)。"
-    "「予想杯数」はラーメンの杯数です。麺の量は杯ごとに違う(小・大盛りなど)ので、玉数とは一致しません。"
 )
 
 
@@ -50,7 +49,7 @@ def show():
 
     total = period_total(df, start_index, days)
     cards = [(n, f"{total[n]}", "玉") for n in NOODLES]
-    cards += [("3種の合計", f"{total['合計']}", "玉"), ("予想杯数", f"{total['杯数']}", "杯")]
+    cards += [("3種の合計", f"{total['合計']}", "玉")]
     st.html(_cards_html(cards))
     st.caption(CARDS_NOTE)
 
@@ -86,7 +85,7 @@ def _order_section(df: pd.DataFrame, today: pd.Timestamp):
 def _cards_html(cards) -> str:
     """
     期間の合計を数字のカードで並べる。st.columns はスマホの幅で1列に縦積みになり場所を取るので、
-    幅が狭いときは2列、広いときは5列になるグリッドを自前で組む。
+    幅が狭いときは2列、広いときは4列になるグリッドを自前で組む。
     """
     items = "".join(
         f'<div class="df-card"><div class="df-k">{label}</div>'
@@ -95,7 +94,7 @@ def _cards_html(cards) -> str:
     )
     return f"""
 <style>
-  .df-cards {{ display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 4px 0 8px; }}
+  .df-cards {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 4px 0 8px; }}
   .df-card {{ background: #F0F0F0; border-radius: 8px; padding: 10px 12px; }}
   .df-k {{ font-size: 0.85rem; color: #555; }}
   .df-v {{ font-size: 1.8rem; font-weight: 600; line-height: 1.2; }}

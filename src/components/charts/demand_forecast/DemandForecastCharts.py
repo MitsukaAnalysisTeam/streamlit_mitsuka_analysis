@@ -42,11 +42,6 @@ class DemandForecastCharts:
             x=x, y=total, mode="text", text=[f"{v:.0f}" for v in total],
             textposition="top center", hoverinfo="skip", showlegend=False,
         ))
-        # カーソルを当てたときに予想杯数も出すための、見えない点
-        fig.add_trace(go.Scatter(
-            x=x, y=[0] * len(df), mode="markers", marker=dict(opacity=0), showlegend=False,
-            customdata=df["杯数"], hovertemplate="予想 %{customdata:.0f}杯<extra></extra>",
-        ))
         fig.add_vrect(x0=start_index - 0.5, x1=end_index + 0.5, fillcolor="#46bdc6",
                       opacity=0.08, line_width=0)
         fig.update_layout(

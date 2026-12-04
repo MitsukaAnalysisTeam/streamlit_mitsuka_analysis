@@ -25,15 +25,13 @@ class TestToFrame(unittest.TestCase):
 
     def test_types_and_order(self):
         df = to_frame(VALUES)
-        self.assertEqual(df.columns.tolist(), ["target_date", "forecast_date", "細麺", "中太麺", "平打ち麺", "杯数"])
+        self.assertEqual(df.columns.tolist(), ["target_date", "forecast_date", "細麺", "中太麺", "平打ち麺"])
         self.assertTrue(pd.api.types.is_datetime64_any_dtype(df["target_date"]))
         self.assertTrue(df["target_date"].is_monotonic_increasing)
 
-    def test_cups_sum_categories_only(self):
-        # 杯数はカテゴリの列(白味噌・赤味噌)の合計。麺種の玉数は足さない。空のセルは0
+    def test_noodles_are_numeric(self):
         df = to_frame(VALUES).set_index("target_date")
-        self.assertAlmostEqual(df.loc["2026-12-03", "杯数"], 35.2)
-        self.assertAlmostEqual(df.loc["2026-12-04", "杯数"], 25.0)
+        self.assertAlmostEqual(df.loc["2026-12-03", "細麺"], 35.5)
 
     def test_empty_sheet(self):
         self.assertTrue(to_frame([]).empty)
@@ -73,11 +71,11 @@ class TestPeriodTotal(unittest.TestCase):
     def test_sum_then_ceil(self):
         # 細麺 35.5 + 41.4 = 76.9 → 77。日ごとに切り上げると 36 + 42 = 78 になってしまう
         total = period_total(self.df, 0, 2)
-        self.assertEqual(total, {"細麺": 77, "中太麺": 49, "平打ち麺": 14, "合計": 140, "杯数": 61})
+        self.assertEqual(total, {"細麺": 77, "中太麺": 49, "平打ち麺": 14, "合計": 140})
 
     def test_exact_integer_is_not_rounded_up(self):
         df = pd.DataFrame({"target_date": pd.to_datetime(["2026-12-03", "2026-12-04"]),
-                           "細麺": [0.1, 0.2], "中太麺": [1.0, 2.0], "平打ち麺": [0.0, 0.0], "杯数": [1.0, 2.0]})
+                           "細麺": [0.1, 0.2], "中太麺": [1.0, 2.0], "平打ち麺": [0.0, 0.0]})
         # 0.1 + 0.2 は浮動小数で 0.30000000000000004 になるが、1 に切り上げるのは正しい。
         # 1.0 + 2.0 = 3.0 は 3 のまま
         self.assertEqual(period_total(df, 0, 2)["中太麺"], 3)
@@ -85,7 +83,7 @@ class TestPeriodTotal(unittest.TestCase):
     def test_total_is_sum_of_ceiled_noodles(self):
         # 麺種ごとに切り上げてから足す: 12.4 → 13、14.6 → 15 で、合計は 27 ではなく 28
         df = pd.DataFrame({"target_date": pd.to_datetime(["2026-12-03"]),
-                           "細麺": [12.4], "中太麺": [14.6], "平打ち麺": [0.0], "杯数": [25.0]})
+                           "細麺": [12.4], "中太麺": [14.6], "平打ち麺": [0.0]})
         total = period_total(df, 0, 1)
         self.assertEqual((total["細麺"], total["中太麺"], total["合計"]), (13, 15, 28))
 
@@ -99,7 +97,6 @@ def _daily(rows):
     return pd.DataFrame({
         "target_date": pd.to_datetime([r[0] for r in rows]),
         "細麺": [r[1] for r in rows], "中太麺": [r[2] for r in rows], "平打ち麺": [r[3] for r in rows],
-        "杯数": [r[1] + r[2] + r[3] for r in rows],
     })
 
 
