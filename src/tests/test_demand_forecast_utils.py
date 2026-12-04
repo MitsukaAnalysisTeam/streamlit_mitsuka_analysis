@@ -25,7 +25,7 @@ class TestToFrame(unittest.TestCase):
 
     def test_types_and_order(self):
         df = to_frame(VALUES)
-        self.assertEqual(df.columns.tolist(), ["target_date", "forecast_date", "細麺", "中太麺", "平打ち麺"])
+        self.assertEqual(df.columns.tolist(), ["target_date", "細麺", "中太麺", "平打ち麺"])
         self.assertTrue(pd.api.types.is_datetime64_any_dtype(df["target_date"]))
         self.assertTrue(df["target_date"].is_monotonic_increasing)
 
