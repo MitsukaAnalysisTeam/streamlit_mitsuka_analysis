@@ -50,6 +50,7 @@ analysis_streamlit/
 | メニュー | 処理関数 | 内容 |
 |---|---|---|
 | ホーム | `home.show()` | 説明文＋フィードバック投稿フォーム |
+| 麺の需要予測 | `demand_forecast.show()` | 期間を選び、細麺・中太麺・平打ち麺の必要玉数(予測)を合計と日別の積み上げ棒グラフで表示 |
 | 日報分析 | `daily_report_analysis()` | 月を選び、日別の売上/客数/客単価を表示 |
 | 時間別分析 | `hourly_report_analysis()` | 時間帯別売上/客数を曜日集計、2条件の比較機能あり |
 | 月別分析 | `monthly_report_analysis()` | 月単位の合計・平均を表示 |
