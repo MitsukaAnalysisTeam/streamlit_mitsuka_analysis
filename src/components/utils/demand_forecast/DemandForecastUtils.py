@@ -17,6 +17,8 @@ WORKSHEET_NAME = "需要予測"
 
 NOODLES = ["細麺", "中太麺", "平打ち麺"]
 
+# 予測は、予測した日の翌営業日から何営業日先まで出ているか(Mitsuka_ML_Model の --horizon)
+FORECAST_HORIZON_BD = 10
 # 営業日の切り替わり。閉店後の0時台に開いても、前日の営業日として扱う。
 # 時刻の設計(JST):
 #   04:00     Mitsuka_ML_Model が予測を更新し、シート「需要予測」を書き換える
@@ -39,15 +41,16 @@ def business_today(now=None) -> pd.Timestamp:
 def to_frame(values: list[list[str]]) -> pd.DataFrame:
     """
     シートの全セル(get_all_values の戻り値。1行目がヘッダ)を DataFrame にする。
-    target_date を日付に、麺種の列を数値に直す。カテゴリ別の杯数の列は使わない。
+    target_date と forecast_date を日付に、麺種の列を数値に直す。カテゴリ別の杯数の列は使わない。
     """
     if len(values) < 2:
-        return pd.DataFrame(columns=["target_date", *NOODLES])
+        return pd.DataFrame(columns=["target_date", "forecast_date", *NOODLES])
     df = pd.DataFrame(values[1:], columns=values[0])
     df["target_date"] = pd.to_datetime(df["target_date"], errors="coerce")
+    df["forecast_date"] = pd.to_datetime(df["forecast_date"], errors="coerce")
     df = df.dropna(subset=["target_date"])
     df[NOODLES] = df[NOODLES].apply(pd.to_numeric, errors="coerce").fillna(0.0)
-    return df[["target_date", *NOODLES]].sort_values("target_date").reset_index(drop=True)
+    return df[["target_date", "forecast_date", *NOODLES]].sort_values("target_date").reset_index(drop=True)
 
 
 @st.cache_data(ttl=3600, show_spinner="予測を読み込んでいます...")

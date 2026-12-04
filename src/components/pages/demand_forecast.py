@@ -7,7 +7,8 @@ import streamlit as st
 
 from src.components.charts.demand_forecast.DemandForecastCharts import DemandForecastCharts, date_label
 from src.components.utils.demand_forecast.DemandForecastUtils import (
-    NOODLES, ORDER_LOTS, business_today, load_forecast, period_total, recommend_order, upcoming,
+    FORECAST_HORIZON_BD, NOODLES, ORDER_LOTS, business_today, load_forecast, period_total, recommend_order,
+    upcoming,
 )
 
 DEFAULT_DAYS = 3
@@ -22,6 +23,12 @@ def show():
     if df.empty:
         st.info("予測がまだありません。")
         return
+
+    updated = date_label(df["forecast_date"].max()) if df["forecast_date"].notna().any() else "不明"
+    st.caption(
+        f"予測は、予測を出した日の翌営業日から{FORECAST_HORIZON_BD}営業日先(約2週間)までです。"
+        f"「いつから」を遅くすると、そのぶん選べる日数が減ります。最終更新: {updated}"
+    )
 
     labels = [date_label(d) for d in df["target_date"]]
     col_start, col_days = st.columns([1, 2])
