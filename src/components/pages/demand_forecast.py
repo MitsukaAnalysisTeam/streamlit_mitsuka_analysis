@@ -7,20 +7,33 @@ import streamlit as st
 
 from src.components.charts.demand_forecast.DemandForecastCharts import DemandForecastCharts, date_label
 from src.components.utils.demand_forecast.DemandForecastUtils import (
-    NOODLES, ORDER_LOTS, load_forecast, period_total, recommend_order, upcoming,
+    FORECAST_HORIZON_BD, NOODLES, ORDER_LOTS, business_today, load_forecast, period_total, recommend_order,
+    upcoming,
 )
 
 DEFAULT_DAYS = 3
 DELIVERY_LEAD_DAYS = 3  # 製造の前日準備・製造と梱包・配送で1日ずつ
 NOTE = "※ あくまで予想です。限定メニューや賄いで、必要な麺の量は変わります。賄いの分は含みません。"
+CARDS_NOTE = (
+    "玉数は、麺種ごとに期間の合計を出してから1玉単位に切り上げています。"
+    "「3種の合計」はその3つを足した数です(例: 12.4玉と14.6玉 → 13 + 15 = 28玉)。"
+    "「予想杯数」はラーメンの杯数です。麺の量は杯ごとに違う(小・大盛りなど)ので、玉数とは一致しません。"
+)
 
 
 def show():
-    today = pd.Timestamp.now(tz="Asia/Tokyo").tz_localize(None).normalize()
+    # 0時をまたいでも表示がずれないよう、5時までは前日の営業日として扱う
+    today = business_today()
     df = upcoming(load_forecast(), today)
     if df.empty:
         st.info("予測がまだありません。")
         return
+
+    updated = date_label(df["forecast_date"].max()) if df["forecast_date"].notna().any() else "不明"
+    st.caption(
+        f"予測は、予測を出した日の翌営業日から{FORECAST_HORIZON_BD}営業日先(約2週間)までです。"
+        f"「いつから」を遅くすると、そのぶん選べる日数が減ります。最終更新: {updated}"
+    )
 
     labels = [date_label(d) for d in df["target_date"]]
     col_start, col_days = st.columns([1, 2])
@@ -37,8 +50,9 @@ def show():
 
     total = period_total(df, start_index, days)
     cards = [(n, f"{total[n]}", "玉") for n in NOODLES]
-    cards += [("合計", f"{total['合計']}", "玉"), ("予想杯数", f"{total['杯数']}", "杯")]
+    cards += [("3種の合計", f"{total['合計']}", "玉"), ("予想杯数", f"{total['杯数']}", "杯")]
     st.html(_cards_html(cards))
+    st.caption(CARDS_NOTE)
 
     DemandForecastCharts().plot_daily_noodles(df, start_index, days)
     st.caption(NOTE)

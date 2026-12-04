@@ -8,7 +8,7 @@ import unittest
 import pandas as pd
 
 from src.components.utils.demand_forecast.DemandForecastUtils import (
-    period_total, recommend_order, round_to_step, to_frame, upcoming,
+    business_today, period_total, recommend_order, round_to_step, to_frame, upcoming,
 )
 
 HEADER = ["target_date", "forecast_date", "actual_last_date", "細麺", "中太麺", "平打ち麺", "白味噌", "赤味噌"]
@@ -25,7 +25,7 @@ class TestToFrame(unittest.TestCase):
 
     def test_types_and_order(self):
         df = to_frame(VALUES)
-        self.assertEqual(df.columns.tolist(), ["target_date", "細麺", "中太麺", "平打ち麺", "杯数"])
+        self.assertEqual(df.columns.tolist(), ["target_date", "forecast_date", "細麺", "中太麺", "平打ち麺", "杯数"])
         self.assertTrue(pd.api.types.is_datetime64_any_dtype(df["target_date"]))
         self.assertTrue(df["target_date"].is_monotonic_increasing)
 
@@ -47,6 +47,24 @@ class TestUpcoming(unittest.TestCase):
         self.assertEqual(df["target_date"].dt.strftime("%m-%d").tolist(), ["12-03", "12-04", "12-05"])
 
 
+class TestBusinessToday(unittest.TestCase):
+
+    def test_after_midnight_is_previous_day(self):
+        # 閉店後の0時台は、まだ前日の営業日
+        self.assertEqual(business_today(pd.Timestamp("2026-12-05 00:30")), pd.Timestamp("2026-12-04"))
+        self.assertEqual(business_today(pd.Timestamp("2026-12-05 04:59")), pd.Timestamp("2026-12-04"))
+
+    def test_switches_at_cutoff(self):
+        self.assertEqual(business_today(pd.Timestamp("2026-12-05 05:00")), pd.Timestamp("2026-12-05"))
+        self.assertEqual(business_today(pd.Timestamp("2026-12-04 23:50")), pd.Timestamp("2026-12-04"))
+
+    def test_same_range_before_and_after_midnight(self):
+        df = to_frame(VALUES)
+        before = upcoming(df, business_today(pd.Timestamp("2026-12-02 23:50")))
+        after = upcoming(df, business_today(pd.Timestamp("2026-12-03 00:10")))
+        self.assertEqual(before["target_date"].tolist(), after["target_date"].tolist())
+
+
 class TestPeriodTotal(unittest.TestCase):
 
     def setUp(self):
@@ -63,6 +81,13 @@ class TestPeriodTotal(unittest.TestCase):
         # 0.1 + 0.2 は浮動小数で 0.30000000000000004 になるが、1 に切り上げるのは正しい。
         # 1.0 + 2.0 = 3.0 は 3 のまま
         self.assertEqual(period_total(df, 0, 2)["中太麺"], 3)
+
+    def test_total_is_sum_of_ceiled_noodles(self):
+        # 麺種ごとに切り上げてから足す: 12.4 → 13、14.6 → 15 で、合計は 27 ではなく 28
+        df = pd.DataFrame({"target_date": pd.to_datetime(["2026-12-03"]),
+                           "細麺": [12.4], "中太麺": [14.6], "平打ち麺": [0.0], "杯数": [25.0]})
+        total = period_total(df, 0, 1)
+        self.assertEqual((total["細麺"], total["中太麺"], total["合計"]), (13, 15, 28))
 
     def test_range_past_the_end_is_clipped(self):
         total = period_total(self.df, 2, 10)
