@@ -31,15 +31,25 @@ class DailyReportAnalysisUtils:
             df: pd.DataFrame
             ) -> pd.DataFrame:
         # df = df[df['曜日'].isin(['月','火','水','木','金','土','日'])]
-        df = df.loc[:,['曜日','売上(昼)','客数(昼)','客単価(昼)','売上(夜)','客数(夜)','客単価(夜)','1日総売上','1日総客数','1日客単価']].dropna()
+        df = df.loc[:,['曜日','売上(昼)','客数(昼)','客単価(昼)','売上(夜)','客数(夜)','客単価(夜)','1日総売上','1日総客数','1日客単価']]
+
+        # 「1日総売上」「1日総客数」が両方とも空欄の日だけを本当の休業日とみなして除外する。
+        # (「1日客単価」は休業日でも0除算で"#DIV/0!"という空欄でない文字列が入るため判定に使えない)
+        # 昼または夜どちらか一方だけ記入漏れの営業日は、この2列には実際の値が入っているため残り、
+        # 空欄だった方の時間帯だけ後続の処理で0として扱う。
+        df = df.dropna(subset=['1日総売上', '1日総客数'], how='all')
+        df = df.dropna(subset=['曜日'])
+
         for col in ['客数(夜)', '売上(夜)', '客単価(夜)', '客数(昼)', '売上(昼)', '客単価(昼)', '1日総客数', '1日総売上', '1日客単価']:
             df[col] = (
-                df[col].astype(str)
+                df[col].fillna('0')
+                .astype(str)
                 .str.replace('人', '', regex=True)
                 .str.replace('¥', '', regex=True)
                 .str.replace(',', '', regex=True)
                 .str.replace('#DIV/0!','0', regex=True)
             )
+            df[col] = df[col].replace('', '0')
         df['客単価(夜)'] = df['客単価(夜)'].replace('#DIV/0!', '0')
         df['客数(夜)'] = df['客数(夜)'].astype(int)
         df['売上(夜)'] = df['売上(夜)'].astype(int)
