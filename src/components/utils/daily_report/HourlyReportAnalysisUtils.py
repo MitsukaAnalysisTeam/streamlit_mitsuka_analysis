@@ -95,17 +95,13 @@ class HourlyReportAnalysisUtils:
 
     # pd.DataFrame を時間別分析用の形式に変換するメソッド
     def convert_hourly_report_data(self, df: pd.DataFrame) -> pd.DataFrame:
-        # シートには「11時〜23時」以外に「09時」「10時」「00時」「01時」も存在する
-        # (特に「00時」=深夜0時台の売上は日によっては無視できない額になる)。
-        # これらを含めないと1日の合計が日報_all側の合計と食い違うため、営業日の時系列順
-        # (開店前の9-10時 → 11-23時 → 日付が変わった後の深夜0-1時)で全時間帯を対象にする。
-        # なお「00」という列も存在するが、全期間を通じて常に0なので対象に含めない。
-        time_cols = ['09時', '10時', '11時', '12時', '13時', '14時', '15時', '16時',
-                    '17時', '18時', '19時', '20時', '21時', '22時', '23時', '00時', '01時']
-        df = df.loc[:, time_cols].dropna()
+        df = df.loc[:, ['11時', '12時', '13時', '14時', '15時', '16時',
+                        '17時', '18時', '19時', '20時', '21時', '22時', '23時']].dropna()
         df = df.loc[(df != 0).any(axis=1)]
         df.index = pd.to_datetime(df.index)
 
+        time_cols = ['11時', '12時', '13時', '14時', '15時', '16時',
+                    '17時', '18時', '19時', '20時', '21時', '22時', '23時']
         df[time_cols] = df[time_cols].apply(pd.to_numeric, errors='coerce').fillna(0)
 
         df["曜日"] = df.index.dayofweek.map(

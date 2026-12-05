@@ -6,8 +6,7 @@ class HourlyReportAnalysisCharts:
 
     def __init__(self):
 
-        # HourlyReportAnalysisUtils.convert_hourly_report_data の time_cols と同じ並び・同じ時間帯にする
-        self.time_dic = ['09時','10時','11時','12時','13時','14時','15時','16時','17時','18時','19時','20時','21時','22時','23時','00時','01時']
+        self.time_dic = ['11時','12時','13時','14時','15時','16時','17時','18時','19時','20時','21時','22時','23時']
         self.color_day_dic = {'水':'royalblue','木':'lime','金':'gold','土':'brown','日':'orangered'}
 
     def _week_hourly_figure(self, filtered_df, label, height: int = 420):
