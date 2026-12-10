@@ -14,8 +14,11 @@ from src.components.utils.common.SpreadSheets import SpreadSheets
 
 SPREADSHEET_ID = "15rZWG1yYTFZ0bob-4IZVsAZJHtC-Qebgy7sNGPQmd2U"
 WORKSHEET_NAME = "需要予測"
+HISTORY_WORKSHEET_NAME = "予測履歴"   # 予測を出すたびの全行(予測日 × 対象日)
+ACTUALS_WORKSHEET_NAME = "販売実績"   # 商品別の販売数から出した、実際に使った玉数
 
 NOODLES = ["細麺", "中太麺", "平打ち麺"]
+TOTAL = "3種の合計"
 
 # 予測は、予測した日の翌営業日から何営業日先まで出ているか(Mitsuka_ML_Model の --horizon)
 FORECAST_HORIZON_BD = 10
@@ -53,17 +56,86 @@ def to_frame(values: list[list[str]]) -> pd.DataFrame:
     return df[["target_date", "forecast_date", *NOODLES]].sort_values("target_date").reset_index(drop=True)
 
 
-@st.cache_data(ttl=3600, show_spinner="予測を読み込んでいます...")
-def load_forecast() -> pd.DataFrame:
-    """シート「需要予測」を読む。1時間キャッシュするので、シートの更新は1時間以内に反映される。"""
+def _read_values(worksheet_name: str) -> list[list[str]]:
+    """スプレッドシート「麺量予測AI」のシートの全セルを読む。読めなければ空のリスト。"""
     ss = SpreadSheets()
     spreadsheet = ss.get_spreadsheet_by_id(SPREADSHEET_ID)
     if spreadsheet is None:
-        return to_frame([])
-    worksheet = ss.get_worksheet_by_name(spreadsheet, WORKSHEET_NAME)
+        return []
+    worksheet = ss.get_worksheet_by_name(spreadsheet, worksheet_name)
     if worksheet is None:
-        return to_frame([])
-    return to_frame(worksheet.get_all_values())
+        return []
+    return worksheet.get_all_values()
+
+
+@st.cache_data(ttl=3600, show_spinner="予測を読み込んでいます...")
+def load_forecast() -> pd.DataFrame:
+    """シート「需要予測」を読む。1時間キャッシュするので、シートの更新は1時間以内に反映される。"""
+    return to_frame(_read_values(WORKSHEET_NAME))
+
+
+@st.cache_data(ttl=3600, show_spinner="過去の予測を読み込んでいます...")
+def load_history() -> pd.DataFrame:
+    """シート「予測履歴」を読む。列は load_forecast と同じ(1行 = 予測日 × 対象日)。"""
+    return to_frame(_read_values(HISTORY_WORKSHEET_NAME))
+
+
+@st.cache_data(ttl=3600, show_spinner="販売実績を読み込んでいます...")
+def load_actuals() -> pd.DataFrame:
+    """シート「販売実績」を読む。Mitsuka_ML_Model が商品別の販売数から玉数に直して書き出している。"""
+    return actuals_frame(_read_values(ACTUALS_WORKSHEET_NAME))
+
+
+def actuals_frame(values: list[list[str]]) -> pd.DataFrame:
+    """シート「販売実績」の全セルを DataFrame にする。3種とも0の日(臨時休業)は外す。"""
+    if len(values) < 2:
+        return pd.DataFrame(columns=["target_date", *NOODLES])
+    df = pd.DataFrame(values[1:], columns=values[0])
+    df["target_date"] = pd.to_datetime(df["target_date"], errors="coerce")
+    df = df.dropna(subset=["target_date"])
+    df[NOODLES] = df[NOODLES].apply(pd.to_numeric, errors="coerce").fillna(0.0)
+    df = df[df[NOODLES].sum(axis=1) > 0]
+    return df[["target_date", *NOODLES]].sort_values("target_date").reset_index(drop=True)
+
+
+def with_lead(history: pd.DataFrame) -> pd.DataFrame:
+    """
+    予測履歴に lead(何営業日先の予測か)の列を足す。予測日ごとに対象日を早い順に 1, 2, ... と数える。
+    シートには営業日の行しか無いので、これがそのまま営業日の数になる。
+    """
+    out = history.copy()
+    out["lead"] = out.groupby("forecast_date")["target_date"].rank(method="first").astype(int)
+    return out
+
+
+def backtest(history: pd.DataFrame, actuals: pd.DataFrame, lead: int) -> pd.DataFrame:
+    """
+    対象日の lead 営業日前に出した予測と、その日の実績を並べる。実績がある日だけを残す。
+    列は target_date、forecast_date、"<麺種>_予測"、"<麺種>_実績"(麺種には TOTAL も入る)。
+    """
+    pred = with_lead(history)
+    pred = pred[pred["lead"] == lead][["target_date", "forecast_date", *NOODLES]]
+    df = pred.merge(actuals[["target_date", *NOODLES]], on="target_date", suffixes=("_予測", "_実績"))
+    for kind in ("予測", "実績"):
+        df[f"{TOTAL}_{kind}"] = df[[f"{n}_{kind}" for n in NOODLES]].sum(axis=1)
+    return df.sort_values("target_date").reset_index(drop=True)
+
+
+def accuracy(bt: pd.DataFrame) -> dict:
+    """
+    麺種ごと(と3種の合計)に、予測のずれを返す。
+    - wape: 日ごとのずれ(絶対値)の合計 ÷ 実績の合計。「1日あたり、実績の何%ぶんずれたか」
+    - bias: 予測の合計 ÷ 実績の合計 − 1。プラスなら予測が多め、マイナスなら少なめ
+    """
+    out = {}
+    for n in [*NOODLES, TOTAL]:
+        pred, act = bt[f"{n}_予測"], bt[f"{n}_実績"]
+        total = act.sum()
+        out[n] = {
+            "wape": (pred - act).abs().sum() / total if total else float("nan"),
+            "bias": pred.sum() / total - 1 if total else float("nan"),
+        }
+    return out
 
 
 def upcoming(df: pd.DataFrame, today) -> pd.DataFrame:

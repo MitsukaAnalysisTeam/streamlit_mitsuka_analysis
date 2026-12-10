@@ -8,7 +8,8 @@ import unittest
 import pandas as pd
 
 from src.components.utils.demand_forecast.DemandForecastUtils import (
-    business_today, period_total, recommend_order, round_to_step, to_frame, upcoming,
+    TOTAL, accuracy, actuals_frame, backtest, business_today, period_total, recommend_order, round_to_step,
+    to_frame, upcoming, with_lead,
 )
 
 HEADER = ["target_date", "forecast_date", "actual_last_date", "細麺", "中太麺", "平打ち麺", "白味噌", "赤味噌"]
@@ -142,6 +143,42 @@ class TestRoundToStep(unittest.TestCase):
     def test_keeps_total(self):
         self.assertEqual(round_to_step({"a": 33.4, "b": 33.3, "c": 33.3}, 100, 10), {"a": 40, "b": 30, "c": 30})
         self.assertEqual(round_to_step({"a": 0.0, "b": 180.0, "c": 0.0}, 180, 10), {"a": 0, "b": 180, "c": 0})
+
+
+
+
+ACTUALS = [
+    ["target_date", "細麺", "中太麺", "平打ち麺", "白味噌"],
+    ["2026-12-02", "44.0", "25.0", "7.0", "22"],
+    ["2026-12-03", "30.0", "20.0", "10.0", "20"],
+    ["2026-12-04", "0", "0", "0", "0"],  # 臨時休業
+]
+
+
+class TestBacktest(unittest.TestCase):
+
+    def test_actuals_drop_closed_days(self):
+        df = actuals_frame(ACTUALS)
+        self.assertEqual(df["target_date"].dt.day.tolist(), [2, 3])
+
+    def test_lead_counts_business_days_per_forecast_date(self):
+        df = with_lead(to_frame(VALUES))
+        lead = dict(zip(zip(df["forecast_date"].dt.day, df["target_date"].dt.day), df["lead"]))
+        self.assertEqual(lead, {(1, 2): 1, (2, 3): 1, (2, 4): 2, (2, 5): 3})
+
+    def test_backtest_keeps_days_with_actuals(self):
+        bt = backtest(to_frame(VALUES), actuals_frame(ACTUALS), lead=1)
+        self.assertEqual(bt["target_date"].dt.day.tolist(), [2, 3])
+        self.assertAlmostEqual(bt.loc[0, "細麺_予測"], 40.0)
+        self.assertAlmostEqual(bt.loc[0, "細麺_実績"], 44.0)
+        self.assertAlmostEqual(bt.loc[1, f"{TOTAL}_予測"], 35.5 + 22.3 + 6.3)
+
+    def test_accuracy(self):
+        bt = backtest(to_frame(VALUES), actuals_frame(ACTUALS), lead=1)
+        acc = accuracy(bt)
+        # 細麺: 予測 40, 35.5 / 実績 44, 30 → ずれ 4 + 5.5、合計 75.5 vs 74
+        self.assertAlmostEqual(acc["細麺"]["wape"], 9.5 / 74)
+        self.assertAlmostEqual(acc["細麺"]["bias"], 75.5 / 74 - 1)
 
 
 if __name__ == "__main__":

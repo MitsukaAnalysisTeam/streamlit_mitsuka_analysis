@@ -54,3 +54,49 @@ class DemandForecastCharts:
             xaxis=dict(type="category", tickangle=0),
         )
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+
+    def plot_backtest(self, bt: pd.DataFrame, noodle: str):
+        """
+        過去の予測と実績を日ごとに並べる。実績を棒、予測を線で出す。
+        noodle は NOODLE_COLORS の麺種か "3種の合計"。
+        - 麺種ひとつ: 実績は灰色の棒、予測は麺種の色の線
+        - 3種の合計: 実績は麺種の色で積み上げた棒。予測も同じ順に積み上げ、各麺種の線を
+          「その麺種までの予測を足した高さ」に引く(いちばん上の線が3種の合計の予測)。
+          線と棒の段の境目が近いほど、その麺種の予測が当たっている
+        """
+        fig = go.Figure()
+        x = bt["target_date"]
+        if noodle in NOODLE_COLORS:
+            self._backtest_pair(fig, x, bt, noodle, NOODLE_COLORS[noodle], "#C8C8C8", 0)
+        else:
+            base = pd.Series(0.0, index=bt.index)
+            for n, color in NOODLE_COLORS.items():
+                self._backtest_pair(fig, x, bt, n, color, color, base, f"{n} ")
+                base = base + bt[f"{n}_予測"]
+        fig.update_layout(
+            barmode="stack",
+            hovermode="x unified",
+            height=360,
+            margin=dict(l=10, r=10, t=60, b=10),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, traceorder="normal"),
+            yaxis=dict(ticksuffix="玉", rangemode="tozero"),
+            xaxis=dict(tickformat="%-m/%-d", hoverformat="%-m/%-d"),
+            bargap=0.3,
+        )
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+
+    @staticmethod
+    def _backtest_pair(fig, x, bt, noodle, line_color, bar_color, base, prefix=""):
+        """noodle の実績の棒と予測の線を足す。線は base の上に予測を積んだ高さに引く。"""
+        pred, act = bt[f"{noodle}_予測"], bt[f"{noodle}_実績"]
+        fig.add_trace(go.Bar(
+            name=f"{prefix}実績", x=x, y=act, legendgroup=noodle,
+            marker=dict(color=bar_color, opacity=0.45 if prefix else 1),
+            hovertemplate=f"{prefix}実績 %{{y:.0f}}玉<extra></extra>",
+        ))
+        fig.add_trace(go.Scatter(
+            name=f"{prefix}予測", x=x, y=base + pred, mode="lines+markers", legendgroup=noodle,
+            line=dict(color=line_color, width=2), marker=dict(size=4),
+            customdata=list(zip(pred, pred - act)),
+            hovertemplate=f"{prefix}予測 %{{customdata[0]:.0f}}玉(%{{customdata[1]:+.0f}})<extra></extra>",
+        ))
