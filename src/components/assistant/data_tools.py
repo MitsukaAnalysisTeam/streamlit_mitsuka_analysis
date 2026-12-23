@@ -274,7 +274,7 @@ def hourly_pattern(ctx: DataContext, metric: str, start: str, end: str, recent_w
     df, span = _hourly_days(ctx, metric, start, end, recent_weeks)
     unit = "人" if metric == "客数" else "円"
     vals = df[HOURS].apply(pd.to_numeric, errors="coerce").fillna(0)
-    wd = df["曜日"] if "曜日" in df.columns else pd.Series(df.index.dayofweek.map(dict(enumerate(_WEEKDAYS))), index=df.index)
+    wd = df["曜日"] if "曜日" in df.columns else pd.Series(df.index.day_of_week.map(dict(enumerate(_WEEKDAYS))), index=df.index)
     order = [w for w in _HOURLY_WEEKDAYS if (wd == w).any()] + [w for w in _WEEKDAYS if w not in _HOURLY_WEEKDAYS and (wd == w).any()]
     groups = [(f"{w}曜", vals[wd == w]) for w in order] + [("全体", vals)]
     table = pd.DataFrame({"時間": HOURS})
@@ -694,8 +694,9 @@ def run_tool(ctx: DataContext, name: str, args: Dict[str, Any]) -> Dict[str, Any
 def make_menu_loader() -> MenuLoader:
     """既存の分析ページのファサードから、メニュー系データを取る関数。（読み込みが重いので呼ばれたときに初めて import する）"""
     def load(source: str, slot: str, mode: str) -> Dict[str, pd.DataFrame]:
-        from src.components.pages import analytics as a
+        from src.components.assistant.renderers import _analytics
 
+        a = _analytics()
         if source == "ramen":
             # 昼・夜・深夜のデータにはドリンクや一品も入っているので、既存のラーメンのグラフと同じ判定でラーメンだけにする
             is_ramen = a.lunchAnalysisUtils._category_unify_map.is_ramen
@@ -713,9 +714,9 @@ def make_hourly_loader() -> HourlyLoader:
 
     def load(metric: str) -> pd.DataFrame:
         if metric not in cache:
-            from src.components.pages import analytics as a
+            from src.components.assistant.renderers import _analytics
 
-            h = a.hourlyReportAnalysisUtils
+            h = _analytics().hourlyReportAnalysisUtils
             dic = h.df_cus_dic if metric == "客数" else h.df_sale_dic
             frames = [df for months in dic.values() for df in months.values() if df is not None and not df.empty]
             cache[metric] = pd.concat(frames) if frames else pd.DataFrame()
@@ -732,10 +733,11 @@ def make_order_loader() -> Callable[[], "bl.OrderData"]:
         if "d" not in cache:
             import json
 
-            from src.components.pages import analytics as a
+            from src.components.assistant.renderers import _analytics
             from src.components.utils.menu_analysis.s2_classification.TransactionAggregator import item_label, variety
             from src.components.utils.menu_analysis.s2_classification.TransactionCategoryMap import TransactionCategoryMap
 
+            a = _analytics()
             menu = json.loads(open("data/json/menu.json", encoding="utf-8").read())
             item2cat = {it: k for k, v in menu.items() for it in v.get("item", [])}
             flags = {k: v.get("flag", []) for k, v in menu.items()}

@@ -16,9 +16,13 @@ from src.components.assistant.period import Month, Period, clamp_to_available, m
 
 
 def _analytics():
-    from src.components.pages import analytics
+    """分析ページのモジュール。app.py は src/ を起点に components.pages.analytics として読み込むので、読み込み済みならそれを使う
+    （別の名前でもう一度読み込むと、データの取得とキャッシュが二重になる）。テストやベンチマークでは src. から読み込む。"""
+    import importlib
+    import sys
 
-    return analytics
+    loaded = sys.modules.get("components.pages.analytics")
+    return loaded if loaded is not None else importlib.import_module("src.components.pages.analytics")
 
 
 @dataclass
@@ -206,7 +210,8 @@ RENDERERS: Dict[str, Callable] = {
 # 期間を使わず、全期間を見るチャート
 _ALL_PERIOD = {"monthly_sum", "monthly_mean", "yearly_bar", "alcohol_trend"}
 # 1か月分だけを描くチャート（複数月の期間では、最後の月を描く）
-_SINGLE_MONTH = {"daily_bar", "hourly_bar", "hourly_compare", "lunch_pie"}
+_SINGLE_MONTH = {"daily_bar", "hourly_bar", "lunch_pie"}
+_COMPARE_LAST = {"hourly_compare", "weekly_compare"}  # 期間の最後の月を基準に、前の月（か去年の同じ月）と比べる
 
 
 def render(chart_id: str, args: Dict[str, str], period: Optional[Period], highlight: Optional[str],
@@ -230,6 +235,8 @@ def render(chart_id: str, args: Dict[str, str], period: Optional[Period], highli
             notes.append(note)
         if chart_id in _SINGLE_MONTH and ctx.start != ctx.end:
             notes.append(f"このグラフは1か月ずつ表示するため、期間の最後の {ctx.end[0]}年{ctx.end[1]}月 だけを表示しています")
+        elif chart_id in _COMPARE_LAST and ctx.start != ctx.end:
+            notes.append(f"このグラフは期間の最後の {ctx.end[0]}年{ctx.end[1]}月 を基準に比べています")
     if chart_id in _ALL_PERIOD:
         notes = ["このグラフは全期間を表示します（期間の指定は使いません）"]
 

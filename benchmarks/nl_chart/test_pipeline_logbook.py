@@ -158,3 +158,28 @@ def test_log_report_handles_feedback_without_reason_columns():
     fb = pd.DataFrame([{"受付ID": "A", "日時": "2026-12-01", "評価": "役に立った"}])  # 理由・コメントの列が無い
     out = rep.latest_feedback(fb)
     assert list(out["受付ID"]) == ["A"] and out.loc[0, "理由"] == ""
+
+
+def test_highlight_survives_module_reload():
+    import importlib
+    import plotly.graph_objects as go
+    import streamlit as st
+    from src.components.assistant import highlight as h
+
+    saved = st.plotly_chart
+    try:
+        st.plotly_chart = lambda fig, *a, **k: None
+        h._install()
+        h2 = importlib.reload(h)  # ファイルの変更で読み込み直されたとき
+        notes, figs = [], []
+        with h2.intercept("max", notes, figs):
+            st.plotly_chart(go.Figure(go.Bar(x=["a", "b"], y=[1, 3])))
+        assert len(figs) == 1 and notes
+    finally:
+        st.plotly_chart = saved
+
+
+def test_log_redaction_keeps_json_cells():
+    from src.components.assistant.logbook import _cell
+    cell = _cell({"err": "500 Server Error https://x/y :: body", "next": "keep"})
+    assert "keep" in cell

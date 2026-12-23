@@ -81,7 +81,9 @@ def _answer_with_data(question: str, key: str, _df_dic: dict):  # _ 付きの引
 
 def _show_data_answer(question: str, key: str):
     """用意されたグラフでは描けない質問に、データを取得しながら答える（必要ならグラフも描く）。"""
-    from src.components.pages import analytics as an
+    from src.components.assistant.renderers import _analytics
+
+    an = _analytics()
 
     with st.spinner("データを読み込んでいます（初回は 20 秒ほどかかります）…"):
         df_dic = an.dailyReportAnalysisUtils.df_dic
@@ -175,7 +177,9 @@ def show():
         show_reference = st.checkbox("LLM を使わないとき、Jev の第一候補を参考に描画してみる", value=True, disabled=use_llm)
         st.checkbox("期間を手動で指定する（質問からの読み取りを使わない）", key="assistant_manual_period")
         if st.session_state.get("assistant_manual_period"):
-            from src.components.pages import analytics as _an
+            from src.components.assistant.renderers import _analytics
+
+            _an = _analytics()
 
             months = _an.dailyReportAnalysisUtils.get_month_list()[::-1]
             st.selectbox("開始月", months, key="assistant_ms")

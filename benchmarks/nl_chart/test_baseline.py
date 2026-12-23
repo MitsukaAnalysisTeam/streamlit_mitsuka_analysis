@@ -96,3 +96,12 @@ def test_router_sends_forecast_questions_to_data():
     from src.components.assistant.router import needs_data_route
 
     assert needs_data_route("来月の客数の予測を出して") and needs_data_route("仕入れの目安を知りたい")
+
+
+def test_last_month_skips_the_month_in_progress():
+    import pandas as pd
+    from datetime import date
+    from src.components.assistant import baseline as bl
+    g = pd.DataFrame({"客数": [1, 1]}, index=pd.to_datetime(["2026-11-29", "2026-12-10"]))
+    assert bl.last_month(g, today=date(2026, 12, 23)) == (2026, 11)   # 12月はまだ終わっていない
+    assert bl.last_month(g, today=date(2027, 1, 5)) == (2026, 12)

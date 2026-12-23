@@ -43,13 +43,21 @@ def estimate_yen(usage: Dict[str, int]) -> float:
     return round(usd * YEN_PER_USD, 3)
 
 
+LOADER_TTL_SEC = 3600
+_LOADERS: Dict[str, Any] = {}
+
+
 def default_context():
     """本番のデータ（日報・メニュー・時間別・注文）を使う DataContext。"""
     from src.components.assistant.data_tools import DataContext, make_hourly_loader, make_menu_loader, make_order_loader
-    from src.components.pages import analytics as an
+    from src.components.assistant.renderers import _analytics
 
-    return DataContext(an.dailyReportAnalysisUtils.df_dic, menu_loader=make_menu_loader(),
-                       hourly_loader=make_hourly_loader(), order_loader=make_order_loader())
+    # 時間別・注文のデータは作るのが重いので、1時間は使い回す（質問ごとに作り直さない）
+    now = time.time()
+    if _LOADERS.get("at", 0) < now - LOADER_TTL_SEC:
+        _LOADERS.update(at=now, hourly=make_hourly_loader(), order=make_order_loader())
+    return DataContext(_analytics().dailyReportAnalysisUtils.df_dic, menu_loader=make_menu_loader(),
+                       hourly_loader=_LOADERS["hourly"], order_loader=_LOADERS["order"])
 
 
 def decide(question: str, llm_key: Optional[str] = None, ctx=None,

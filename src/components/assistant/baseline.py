@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional, Tuple
@@ -125,12 +126,17 @@ def guests_by_day(df_dic: Dict[str, Dict[str, pd.DataFrame]]) -> pd.DataFrame:
                 if s > 0 and mt:
                     rows.append({"日付": pd.Timestamp(int(y), int(mt[1]), int(mt[2])), "客数": float(g)})
     out = pd.DataFrame(rows).set_index("日付").sort_index() if rows else pd.DataFrame(columns=["客数"])
-    out["曜日"] = [WEEKDAYS[(d.dayofweek - 2) % 7] for d in out.index]
+    out["曜日"] = [WEEKDAYS[(d.day_of_week - 2) % 7] for d in out.index]
     return out
 
 
-def last_month(guests: pd.DataFrame) -> Month:
+def last_month(guests: pd.DataFrame, today: Optional[date] = None) -> Month:
+    """基準値に使う最後の月。まだ終わっていない月（今月）は、途中までの日数で割ると少なく出るので使わない。"""
     d = guests.index.max()
+    today = today or date.today()
+    if (d.year, d.month) >= (today.year, today.month):
+        prev = (today.year * 12 + today.month - 2)
+        return prev // 12, prev % 12 + 1
     return d.year, d.month
 
 

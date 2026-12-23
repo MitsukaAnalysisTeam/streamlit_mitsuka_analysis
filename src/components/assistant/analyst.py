@@ -6,6 +6,7 @@ LLM が data_tools のツールを呼んで日報の集計値を取得し、そ�
 from __future__ import annotations
 
 import json
+import time
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -24,6 +25,7 @@ MAX_STEPS = 8
 MAX_INPUT_TOKENS = 200_000
 # 本番の API 呼び出し: 再試行は1回、1回の待ちは40秒まで（1問が長く画面を固めないように）
 SEND_RETRIES, SEND_TIMEOUT = 1, 40
+DEADLINE_SEC = 90  # 1問全体の締め切り。過ぎたら、それまでの集計で打ち切る
 
 # 「LLM だけ」の構成で、用意されたグラフ（カタログ）も LLM に選ばせるときの、追加のツールと指示
 CATALOG_TOOLS = to_responses_tools(c.build_tools(allow_ask_back=False))  # グラフごとのツール + reject
@@ -156,7 +158,11 @@ def answer_with_data(
     text = ""
     retried = False
     try:
+        t_start = time.monotonic()
         for _ in range(MAX_STEPS):
+            if time.monotonic() - t_start > DEADLINE_SEC:
+                info["error"] = f"{DEADLINE_SEC}秒を過ぎたため打ち切りました"
+                break
             resp = send(RESPONSES_URL, headers, body)
             info["steps"] += 1
             u = resp.get("usage") or {}

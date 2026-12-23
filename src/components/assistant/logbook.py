@@ -60,12 +60,14 @@ def _sheet_id() -> str:
 
 
 _KEY_LIKE = re.compile(r"\b(?:sk|ts)-[A-Za-z0-9_\-*.…]{6,}")
-_HTTP_BODY = re.compile(r"(\b\d{3}\b[^:\n]*?)\s+https?://\S+\s*::.*", re.S)
+_HTTP_BODY = re.compile(r"(\b\d{3}\b[^:\n]*?)\s+https?://\S+\s*::.*", re.S)  # HttpError の「状態 URL :: 本文」
 
 
 def redact(text: str) -> str:
     """ログに残す文から、API の応答本文と鍵らしき文字列を除く（エラー文に、一部を伏せた鍵などが入ることがある）。"""
-    return _KEY_LIKE.sub("[鍵は省略]", _HTTP_BODY.sub(r"\1", text))
+    if not text.lstrip().startswith(("{", "[")):  # JSON にしたセル（引数・経路など）は、後ろの項目まで消さないよう本文の除去をしない
+        text = _HTTP_BODY.sub(r"\1", text)
+    return _KEY_LIKE.sub("[鍵は省略]", text)
 
 
 def _cell(v: Any) -> Any:

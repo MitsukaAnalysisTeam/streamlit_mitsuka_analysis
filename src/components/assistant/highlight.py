@@ -89,40 +89,46 @@ def apply_highlight(fig: go.Figure, kind: str) -> Optional[str]:
 
 # 強調の対象は、いま描いている実行スレッドの分だけ。Streamlit はセッションごとに別のスレッドでスクリプトを動かすので、
 # st.plotly_chart の包み込みは一度だけ入れて外さず、スレッドごとの状態を見て、強調するかを決める
-# （包み込みの付け外しをすると、同時に使う人の間で、強調や図の横取りが混ざる）
-_local = threading.local()
+# （包み込みの付け外しをすると、同時に使う人の間で、強調や図の横取りが混ざる）。
+# スレッドごとの状態は包み込んだ関数そのものに持たせる。ファイルの変更でこのモジュールが読み込み直されても、
+# 包み込みと状態が食い違わないように。強調の処理は呼ばれるたびに、いまのモジュールから引く
 _install_lock = threading.Lock()
 
 
-def _install() -> None:
+def _install() -> threading.local:
     with _install_lock:
-        if getattr(st.plotly_chart, "_assistant_wrapped", False):
-            return
+        local = getattr(st.plotly_chart, "_assistant_local", None)
+        if local is not None:
+            return local
         original = st.plotly_chart
+        local = threading.local()
 
         def wrapped(fig, *args, **kwargs):
-            state = getattr(_local, "state", None)
+            state = getattr(local, "state", None)
             if state is not None:
                 kind, notes, figs = state
                 if figs is not None:
                     figs.append(fig)
-                desc = apply_highlight(fig, kind)
+                from src.components.assistant import highlight as current
+
+                desc = current.apply_highlight(fig, kind)
                 if desc:
                     notes.append(desc)
             return original(fig, *args, **kwargs)
 
-        wrapped._assistant_wrapped = True
+        wrapped._assistant_local = local
         st.plotly_chart = wrapped
+        return local
 
 
 @contextmanager
 def intercept(kind: Optional[str], notes: List[str], figs: Optional[list] = None):
     """この間に（このスレッドで）st.plotly_chart へ渡る図に強調を足し、説明を notes に集める。
     figs を渡すと図そのものも集める（文章回答の数値の元にする）。"""
-    _install()
-    prev = getattr(_local, "state", None)
-    _local.state = (kind, notes, figs)
+    local = _install()
+    prev = getattr(local, "state", None)
+    local.state = (kind, notes, figs)
     try:
         yield
     finally:
-        _local.state = prev
+        local.state = prev

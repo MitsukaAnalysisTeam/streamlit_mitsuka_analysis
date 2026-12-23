@@ -72,6 +72,18 @@ def test_narrate_falls_back_on_error():
     assert info["source"] == "template" and "down" in info["error"]
 
 
+def test_number_check_normalizes_formats_and_units():
+    import json
+    from src.components.assistant.narrate import unsupported_numbers as u
+    src = [json.dumps({"客数": 1700.0, "売上": 1234567}, ensure_ascii=False)]
+    assert u("1か月あたり1,700人", src) == []      # 1700.0 と 1,700 は同じ
+    assert u("１，７００人", src) == []             # 全角
+    assert u("売上は123.5万円", src) == []          # 万で丸めた値
+    assert u("8万円増えた", src) == ["8"]           # 「8万」は小さい数として許さない
+    assert u("5倍になった", src) == ["5"]
+    assert u("2つの期間で3位", src) == []
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     for name, fn in tests:

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from src.components.assistant.fallback import DEFAULT_MODEL, get_openai_key
@@ -76,19 +77,53 @@ def figure_facts(figs: Iterable[Any]) -> List[str]:
 # ---------------------------------------------------------------- 数値の照合
 
 _NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
-_SMALL_OK = {str(i) for i in range(0, 11)}  # 「2つの月」「3位」などは許す
+_NUM_UNIT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(万|千|億|割|倍)?")
+_SMALL_OK = {str(i) for i in range(0, 11)}  # 「2つの月」「3位」などは許す（「8万円」「3割」「5倍」は許さない）
+_SCALE = {"万": 10_000, "千": 1_000, "億": 100_000_000}
+
+
+def _canon(num: str) -> str:
+    """「1,700」「1700.0」「1700」を同じ「1700」にそろえる。"""
+    n = num.replace(",", "").rstrip(".")
+    if "." in n:
+        n = n.rstrip("0").rstrip(".")
+    return n or "0"
 
 
 def _numbers(text: str) -> set:
-    return {m.group().replace(",", "").rstrip(".") for m in _NUM.finditer(text)}
+    text = unicodedata.normalize("NFKC", text)
+    return {_canon(m.group()) for m in _NUM.finditer(text)}
+
+
+def _values(allowed: set) -> List[float]:
+    out = []
+    for a in allowed:
+        try:
+            out.append(float(a))
+        except ValueError:
+            pass
+    return out
 
 
 def unsupported_numbers(text: str, allowed_sources: Iterable[str]) -> List[str]:
-    """text の数値のうち、事実リスト（や質問文）にないものを返す。空なら照合に通った。"""
-    allowed = set(_SMALL_OK)
+    """text の数値のうち、事実リスト（や質問文）にないものを返す。空なら照合に通った。
+    「123.5万円」のような万・千・億の数は、もとの値を丸めたものと照合する。万・千・億・割・倍が付いた数は、小さくても自動では許さない。"""
+    allowed: set = set()
     for s in allowed_sources:
         allowed |= _numbers(s)
-    return sorted(n for n in _numbers(text) if n not in allowed)
+    values = None
+    bad = set()
+    for m in _NUM_UNIT.finditer(unicodedata.normalize("NFKC", text)):
+        n, unit = _canon(m.group(1)), m.group(2)
+        if n in allowed or (not unit and n in _SMALL_OK):
+            continue
+        if unit in _SCALE:
+            values = _values(allowed) if values is None else values
+            digits = len(n.split(".")[1]) if "." in n else 0
+            if any(round(v / _SCALE[unit], digits) == float(n) for v in values):
+                continue
+        bad.add(n)
+    return sorted(bad)
 
 
 # ---------------------------------------------------------------- 文章生成
@@ -136,7 +171,8 @@ def narrate(
         "max_output_tokens": 600,
     }
     try:
-        resp = (post or http_post)(RESPONSES_URL, {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, body)
+        send = post or (lambda url, h, b: http_post(url, h, b, retries=1, timeout=40))  # 画面を長く固めない
+        resp = send(RESPONSES_URL, {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, body)
     except Exception as e:  # noqa: BLE001
         info["error"] = str(e)[:300]
         return template_answer(facts), info

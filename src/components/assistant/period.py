@@ -97,9 +97,13 @@ def parse_period(text: str, today: Optional[date] = None) -> Optional[Period]:
         ym = (int(m[1]), int(m[2]))
         return _mk(ym, ym, "年月の指定")
 
-    m = re.search(r"(\d{1,2})月?" + _TO + r"(\d{1,2})月", t)
-    if m and 1 <= int(m[1]) <= 12 and 1 <= int(m[2]) <= 12:
-        a, b = int(m[1]), int(m[2])
+    m = re.search(r"(?:(去年|昨年|今年|一昨年|\d{4}年)\s*の?\s*)?(\d{1,2})月?" + _TO + r"(\d{1,2})月", t)
+    if m and 1 <= int(m[2]) <= 12 and 1 <= int(m[3]) <= 12:
+        a, b = int(m[2]), int(m[3])
+        named = {"去年": now[0] - 1, "昨年": now[0] - 1, "今年": now[0], "一昨年": now[0] - 2}
+        if m[1]:  # 年の指定は、範囲の始まりの年として読む（「去年の11月から2月」は去年の11月〜今年の2月）
+            start_year = named.get(m[1]) or int(m[1].rstrip("年"))
+            return _mk((start_year, a), (start_year + 1 if a > b else start_year, b), f"{m[1]}の月の範囲")
         end_year = now[0] if (now[0], b) <= now else now[0] - 1
         start_year = end_year - 1 if a > b else end_year  # 「11月から2月」は年をまたぐ
         return _mk((start_year, a), (end_year, b), "月の範囲")

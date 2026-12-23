@@ -90,6 +90,13 @@ def test_clamp_never_returns_reversed_range():
     assert start <= end and note
 
 
+def test_month_range_with_year():
+    # 基準日 2026-11-05
+    assert p("去年の3月から5月") == ((2025, 3), (2025, 5))
+    assert p("2024年の3月から5月") == ((2024, 3), (2024, 5))
+    assert p("去年の11月から2月") == ((2025, 11), (2026, 2))
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     for name, fn in tests:
