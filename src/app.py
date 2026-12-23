@@ -4,7 +4,22 @@ import os
 
 # プロジェクトのルートディレクトリをモジュール検索パスに追加
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-from components.pages import home, analytics, assistant_demo
+from components.pages import home, analytics, assistant, assistant_demo
+
+
+def _show_demo() -> bool:
+    """開発用のデモ画面（中の判断の仕組みが見える）は、ASSISTANT_DEMO=1 のときだけメニューに出す。"""
+    from src.components.assistant.fallback import c
+
+    c.load_env()
+    flag = os.environ.get("ASSISTANT_DEMO", "")
+    if not flag:
+        try:
+            flag = str(st.secrets.get("ASSISTANT_DEMO", ""))
+        except Exception:
+            flag = ""
+    return flag == "1"
+
 
 # サイドバーにページ選択メニューを作成
 st.sidebar.title("ナビゲーション")
@@ -20,8 +35,8 @@ page = st.sidebar.radio(
         "ランチ分析",
         "アルコール",
         "年間分析",
-        "AIに聞く（デモ）",
-    ]
+        "AIに質問する",
+    ] + (["AIに聞く（デモ）"] if _show_demo() else [])
 )
 
 # 選択に応じて該当ページを表示
@@ -60,6 +75,10 @@ elif page == "ランチ分析":
 elif page == "アルコール":
     st.title("みつか坊主 - アルコール")
     analytics.alchohol_analysis()
+
+elif page == "AIに質問する":
+    st.title("みつか坊主 - AIに質問する")
+    assistant.show()
 
 elif page == "AIに聞く（デモ）":
     st.title("みつか坊主 - AIに聞く（デモ）")

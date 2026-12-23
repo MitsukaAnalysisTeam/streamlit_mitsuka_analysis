@@ -58,6 +58,7 @@ analysis_streamlit/
 | ランチ分析 | `lunch_ramen_analysis()` | 昼メニューのカテゴリ別・セットメニュー別割合を表示 |
 | アルコール | `alchohol_analysis()` | ビール/秋鹿(日本酒)/ワインなどの月別杯数・売上を表示 |
 | 年間分析 | `yearly_report_analysis()` | 年単位の合計/平均客数・売上・客単価を表示 |
+| AIに質問する | `assistant.show()` | 質問1つにグラフや集計で答える一問一答。利用ログは `docs/nl_chart_assistant/operations.md` 参照 |
 
 ## データの流れ（概要）
 
