@@ -1,0 +1,14 @@
+{"id": "d01", "category": "ratio", "question": "秋鹿のお客さん1人あたりの売上の推移は2023年から2026年でどのようになってる？", "previous_request": null, "expected": {"action": "data", "must_call": ["calc"], "must_contain": ["31.9", "42.6", "38.5"]}}
+{"id": "d02", "category": "attribute", "question": "限定メニュー別の人気度を教えて", "previous_request": null, "expected": {"action": "data", "must_call": ["menu_activity"], "must_contain": ["冷や汁つけ麺"]}}
+{"id": "d03", "category": "ratio", "question": "ビールの売上が店全体の売上に占める割合は年ごとにどう変わった？", "previous_request": null, "expected": {"action": "data", "must_call": ["calc"], "must_contain": ["12.5"]}}
+{"id": "d04", "category": "attribute", "question": "最近始まった新メニューの売れ行きは？", "previous_request": null, "expected": {"action": "data", "must_call": ["menu_activity"], "must_contain": ["焦がし白味噌"]}}
+{"id": "d05", "category": "compare", "question": "去年の冬と今年の冬で売上はどれくらい違う？", "previous_request": null, "expected": {"action": "data", "must_call": ["compare_periods|calc"], "must_contain": []}}
+{"id": "d06", "category": "compare", "question": "夏と冬で秋鹿の1日あたりの杯数はどれくらい違う？", "previous_request": null, "expected": {"action": "data", "must_call": ["compare_menu_periods|calc"], "must_contain": []}}
+{"id": "d07", "category": "ratio", "question": "2025年の売上のうち、ランチの売上が占める割合は？", "previous_request": null, "expected": {"action": "data", "must_call": ["calc"], "must_contain": []}}
+{"id": "d08", "category": "ratio", "question": "2025年は、お客さん1人あたり何杯ラーメンが出てる？", "previous_request": null, "expected": {"action": "data", "must_call": ["calc"], "must_contain": []}}
+{"id": "d09", "category": "attribute", "question": "販売終了になったメニューはどれ？", "previous_request": null, "expected": {"action": "data", "must_call": ["menu_activity"], "must_contain": []}}
+{"id": "d10", "category": "attribute", "question": "夏だけ売れる季節メニューはどれで、どのくらい売れた？", "previous_request": null, "expected": {"action": "data", "must_call": ["menu_activity"], "must_contain": []}}
+{"id": "d11", "category": "compare", "question": "2024年と2025年で、1日平均の客数は何人違う？", "previous_request": null, "expected": {"action": "data", "must_call": ["compare_periods|calc"], "must_contain": []}}
+{"id": "d12", "category": "ratio", "question": "2024年の夜のお客さん1人あたりの秋鹿の杯数は？", "previous_request": null, "expected": {"action": "data", "must_call": ["calc"], "must_contain": []}}
+{"id": "d13", "category": "hourly", "question": "今週の営業中の隙間時間を知りたい。仕込みや営業外の仕事の割り振りや準備したい。", "previous_request": null, "expected": {"action": "data", "must_call": ["hourly_pattern"], "must_contain": ["16時"]}}
+{"id": "d14", "category": "baseline", "question": "月・週・時間ごとの単位で来客数や、麺、一品、ドリンク注文割合を直近3カ月ベースと過去12カ月ベースの2本で予測してほしい。シフト作成や仕入れのベースに使用したい。", "previous_request": null, "expected": {"action": "data", "must_call": ["demand_baseline"], "must_contain": []}}

@@ -14,3 +14,9 @@ __pycache__/
 **.venv**
 
 docs/personal/
+# ベンチマークの実行結果（コミットしない）
+benchmarks/nl_chart/results/
+
+# AIに質問する の利用ログ（スプレッドシート未設定のときのローカル保存先）
+data/logs/
+benchmarks/nl_chart/candidates_from_log.jsonl
