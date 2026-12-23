@@ -4,7 +4,7 @@ import os
 
 # プロジェクトのルートディレクトリをモジュール検索パスに追加
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-from components.pages import home, analytics, assistant, assistant_demo
+from components.pages import home, analytics, assistant, assistant_demo, demand_forecast
 
 
 def _show_demo() -> bool:
@@ -27,6 +27,7 @@ page = st.sidebar.radio(
     label="ページを選択",
     options=[
         "ホーム",
+        "麺の需要予測",
         "日報分析",
         "時間別分析",
         "月別分析",
@@ -43,6 +44,10 @@ page = st.sidebar.radio(
 if page == "ホーム":
     st.title("みつか坊主 - ホーム")
     home.show()
+
+elif page == "麺の需要予測":
+    st.title("みつか坊主 - 麺の需要予測")
+    demand_forecast.show()
 
 elif page == "日報分析":
     st.title("みつか坊主 - 日別分析")
