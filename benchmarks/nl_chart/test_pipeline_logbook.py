@@ -9,62 +9,47 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import pandas as pd
 
-import common as c
 from src.components.assistant import logbook, pipeline
 
 
-class _Judge:
-    """判断役の代わり。route() の結果を直接決められるよう、Prediction を差し替える。"""
-
-    def __init__(self, pred):
-        self.pred = pred
-
-    def call(self, row, with_none, seed):
-        return {"raw": {"answers": {}}, "usage": {"input_tokens": 100}}
-
-
-def _decide(monkeypatch_pred, action, question="先月の売上", llm_pred=None):
-    orig_assemble, orig_route = c.assemble_judge_prediction, c.route
-    c.assemble_judge_prediction = lambda answers: monkeypatch_pred
-    c.route = lambda pred, **kw: action
+def _answer(final, text="", usage=(1000, 50), raise_=None):
+    """analyst.answer_with_data の代わり。LLM が選んだ結果（final）をそのまま返す。"""
     calls = []
 
-    def llm(q, prev, api_key=None):
-        calls.append(q)
-        return llm_pred, {"input_tokens": 1000, "output_tokens": 50}
+    def fn(question, ctx, api_key=None, catalog=False):
+        calls.append((question, catalog))
+        if raise_:
+            raise raise_
+        return text, {"final": final, "usage": {"input_tokens": usage[0], "output_tokens": usage[1]},
+                      "results": [], "figures": [], "tables": [], "calls": [], "source": "llm", "error": None, "unsupported": []}
 
-    try:
-        d = pipeline.decide(question, judge_key="x", llm_key="y", judge=_Judge(monkeypatch_pred), llm=llm)
-    finally:
-        c.assemble_judge_prediction, c.route = orig_assemble, orig_route
-    return d, calls
+    return fn, calls
 
 
-def test_confident_judge_draws_chart_without_llm():
-    pred = c.Prediction(chart_id="daily_bar", args={"metric": "売上"}, highlight="max")
-    d, calls = _decide(pred, "run")
+def _decide(final, **kw):
+    fn, calls = _answer(final, **kw)
+    return pipeline.decide("先月の売上", llm_key="y", ctx=object(), answer=fn), calls
+
+
+def test_llm_picks_prepared_chart():
+    d, calls = _decide({"action": "run", "chart_id": "daily_bar", "args": {"metric": "売上"}, "highlight": "max", "invalid": None})
     assert (d.action, d.chart_id, d.args, d.highlight) == ("chart", "daily_bar", {"metric": "売上"}, "max")
-    assert not calls and d.route == ["judge:run"] and d.usage == {"judge_in": 100, "llm_in": 0, "llm_out": 0}
+    assert calls == [("先月の売上", True)] and d.route == ["llm:run"]  # カタログつきで1回だけ呼ぶ
+    assert d.usage == {"judge_in": 0, "llm_in": 1000, "llm_out": 50}
+    assert pipeline.estimate_yen(d.usage) == round((1000 * 0.10 + 50 * 0.50) / 1e6 * 150, 3)
 
 
-def test_data_question_goes_to_llm_even_if_judge_is_confident():
-    pred = c.Prediction(chart_id="daily_bar", args={"metric": "売上"})
-    d, calls = _decide(pred, "run", question="今年と去年の差は？", llm_pred=c.Prediction(action="data"))
-    assert d.action == "data" and calls and d.route == ["router:data", "judge:fallback", "llm:data"]
-    assert d.usage["llm_in"] == 1000 and pipeline.estimate_yen(d.usage) == round((100 * 0.042 + 1000 * 0.10 + 50 * 0.50) / 1e6 * 150, 3)
+def test_data_answer_is_kept_for_the_page():
+    d, _ = _decide({"action": "data"}, text="1日平均は 80人 です")
+    assert d.action == "data" and d.data_answer[0] == "1日平均は 80人 です" and d.route == ["llm:data"]
 
 
 def test_reject_and_errors_are_not_raised():
-    d, _ = _decide(c.Prediction(), "fallback", llm_pred=c.Prediction(action="reject", reason="天気はデータにない"))
+    d, _ = _decide({"action": "reject", "reason": "天気はデータにない"})
     assert d.action == "reject" and d.reason == "天気はデータにない"
-    d, _ = _decide(c.Prediction(), "fallback", llm_pred=c.Prediction(action="run", chart_id="x", invalid="未知の chart_id"))
+    d, _ = _decide({"action": "run", "chart_id": "x", "args": {}, "invalid": "未知の chart_id"})
     assert d.action == "error" and "カタログ" in d.reason
-
-    class Broken:
-        def call(self, *a, **k):
-            raise TimeoutError("timeout")
-
-    d = pipeline.decide("先月の売上", judge_key="x", llm_key="y", judge=Broken())
+    d, _ = _decide(None, raise_=TimeoutError("timeout"))
     assert d.action == "error" and "TimeoutError" in d.reason
 
 

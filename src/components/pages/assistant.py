@@ -4,7 +4,7 @@
 - 利用者には、どのモデルが答えたかを見せない（中の経路はログにだけ残す）
 - 質問ごとに利用ログを、評価（役に立ったか）は別の行で残す（logbook.py）
 
-答え方の判断は pipeline.decide、グラフは renderers.render、集計の回答は analyst.answer_with_data。
+答え方の判断（と集計の回答）は pipeline.decide、用意されたグラフは renderers.render と narrate。
 """
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ def _input_area() -> None:
             st.warning("質問を入力してください。")
             return
         t0 = time.time()
-        with st.spinner("質問を読み取っています…"):
+        with st.spinner("質問を読み取って、答えを考えています…"):
             d = decide(question)
         st.session_state[_RESULT] = {"id": logbook.new_request_id(), "at": logbook.now(), "question": question, "t0": t0,
                                      "decision": d, "logged": False, "feedback_sent": set()}
@@ -121,16 +121,9 @@ def _blank_missing(table: pd.DataFrame) -> pd.DataFrame:
 
 
 def _show_data(r: Dict[str, Any]) -> Dict[str, Any]:
-    """データを集計して答える（必要ならグラフや表も出す）。ログに入れる情報を返す。"""
-    if "text" not in r:
-        from src.components.assistant.analyst import answer_with_data
-        from src.components.assistant.data_tools import DataContext, make_hourly_loader, make_menu_loader, make_order_loader
-        from src.components.pages import analytics as an
-
-        with st.spinner("データを集計しています…"):
-            ctx = DataContext(an.dailyReportAnalysisUtils.df_dic, menu_loader=make_menu_loader(),
-                              hourly_loader=make_hourly_loader(), order_loader=make_order_loader())
-            r["text"], r["text_info"] = answer_with_data(r["question"], ctx)
+    """データを集計した答え（文章・グラフ・表）を出す。ログに入れる情報を返す。"""
+    if "text" not in r:  # 答え方を決めたときに、集計と文章はできている
+        r["text"], r["text_info"] = r["decision"].data_answer
     info = r["text_info"]
     st.markdown(r["text"])
     if info["source"] == "template" and info["results"]:
@@ -148,7 +141,7 @@ def _show_data(r: Dict[str, Any]) -> Dict[str, Any]:
         with st.expander("この回答のもとにした集計"):
             st.markdown("\n".join(f"- {ln}" for ln in lines))
     fatal = info["error"] if not info["results"] else None  # 集計できていれば、文章が定型文でも「一部」とする
-    return {"text": r["text"], "source": info["source"], "usage": info["usage"], "unsupported": info["unsupported"],
+    return {"text": r["text"], "source": info["source"], "usage": {}, "unsupported": info["unsupported"],
             "notes": [], "error": fatal, "tools": [{"tool": cl["tool"], "args": cl["args"]} for cl in info["calls"]]}
 
 

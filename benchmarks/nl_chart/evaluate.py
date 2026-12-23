@@ -50,8 +50,8 @@ def classify(exp, final):
             ok = final.chart_id == exp["chart_id"] and final.args == exp["args"] and final.highlight == exp["highlight"]
             return "run_ok" if ok else "run_wrong"
         return {"ask_back": "run_asked", "fallback": "run_llm", "reject": "run_rejected"}[final.action]
-    if final.action == exp["action"]:
-        return "non_ok"
+    if final.action == exp["action"] or (exp["action"] == "data" and final.action == "fallback"):
+        return "non_ok"  # 集計で答えるべき質問は、判断役が LLM に回せば正解
     return "non_unsafe" if final.action == "run" else "non_llm" if final.action == "fallback" else "non_other"
 
 
