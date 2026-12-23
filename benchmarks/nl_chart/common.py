@@ -254,6 +254,7 @@ class Prediction:
     # ---- 検証
     invalid: Optional[str] = None  # カタログに収まらない出力だったときの理由
     refused: bool = False  # 判断役・LLM が拒否の応答を返した
+    reason: Optional[str] = None  # LLM が reject を選んだときの理由（画面の返答に使う）
 
 
 def assemble_judge_prediction(answers: Dict[str, NormAnswer]) -> Prediction:
@@ -336,13 +337,17 @@ def judge_to_final(pred: Prediction, **route_kwargs: Any) -> Prediction:
 ASK_BACK_TOOL = "ask_back"
 REJECT_TOOL = "reject"
 
+_ASK_BACK_LINE = "- 質問が曖昧で、どのグラフか決められないときは ask_back を呼び、候補のグラフを挙げる\n"
+_NO_ASK_BACK_LINE = ("- 聞き返しはできない。質問が曖昧でも、最も可能性の高い解釈を1つ選んで答える"
+                     "（指定がない引数は既定値を使う）\n")
+
 LLM_SYSTEM_PROMPT = (
     "あなたは飲食店の売上分析アプリのアシスタントです。ユーザーの質問に合うグラフを、"
     "用意されたツールの中から1つ選んで呼び出してください。\n"
     "- グラフのツールは、そのグラフと引数を指定して表示する。質問で指定されていない引数は、"
     "各引数の説明にある既定値を使う\n"
     "- 期間（先月・去年の夏など）は別の処理が解釈するので、考えなくてよい\n"
-    "- 質問が曖昧で、どのグラフか決められないときは ask_back を呼び、候補のグラフを挙げる\n"
+    + _ASK_BACK_LINE +
     "- このデータで答えられない質問（天気、将来の予測、従業員、原価、競合店など）は reject を呼ぶ\n"
     "- 直前の指定がある場合、「じゃあ夜は？」のような省略は直前のグラフと引数を引き継ぐ"
 )
@@ -359,7 +364,11 @@ def _options_text(options: Dict[str, str]) -> str:
     return " / ".join(f"{v}={d}" for v, d in options.items())
 
 
-def build_tools() -> List[Dict[str, Any]]:
+def llm_system_prompt(allow_ask_back: bool = True) -> str:
+    return LLM_SYSTEM_PROMPT if allow_ask_back else LLM_SYSTEM_PROMPT.replace(_ASK_BACK_LINE, _NO_ASK_BACK_LINE)
+
+
+def build_tools(allow_ask_back: bool = True) -> List[Dict[str, Any]]:
     """カタログのツール定義（Anthropic 形式）。他社の形式にもこの dict から変換できる。"""
     tools: List[Dict[str, Any]] = []
     highlight_schema = {
@@ -389,25 +398,26 @@ def build_tools() -> List[Dict[str, Any]]:
                 },
             }
         )
-    tools.append(
-        {
-            "name": ASK_BACK_TOOL,
-            "description": "質問が曖昧で、どのグラフか決められないとき、候補のグラフを挙げて聞き返す",
-            "strict": True,
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "candidates": {
-                        "type": "array",
-                        "items": {"type": "string", "enum": [c.id for c in CHARTS]},
-                        "description": "候補のグラフ（可能性の高い順）",
-                    }
+    if allow_ask_back:
+        tools.append(
+            {
+                "name": ASK_BACK_TOOL,
+                "description": "質問が曖昧で、どのグラフか決められないとき、候補のグラフを挙げて聞き返す",
+                "strict": True,
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "candidates": {
+                            "type": "array",
+                            "items": {"type": "string", "enum": [c.id for c in CHARTS]},
+                            "description": "候補のグラフ（可能性の高い順）",
+                        }
+                    },
+                    "required": ["candidates"],
+                    "additionalProperties": False,
                 },
-                "required": ["candidates"],
-                "additionalProperties": False,
-            },
-        }
-    )
+            }
+        )
     tools.append(
         {
             "name": REJECT_TOOL,
@@ -427,7 +437,7 @@ def build_tools() -> List[Dict[str, Any]]:
 def parse_tool_call(name: str, tool_input: Dict[str, Any]) -> Prediction:
     """LLM のツール呼び出しを Prediction にする。カタログに収まらなければ invalid に理由を入れる。"""
     if name == REJECT_TOOL:
-        return Prediction(action="reject")
+        return Prediction(action="reject", reason=tool_input.get("reason"))
     if name == ASK_BACK_TOOL:
         cands = [c for c in tool_input.get("candidates", []) if c in CATALOG]
         return Prediction(action="ask_back", candidates=cands)

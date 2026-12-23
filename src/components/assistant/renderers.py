@@ -208,8 +208,9 @@ _ALL_PERIOD = {"monthly_sum", "monthly_mean", "yearly_bar", "alcohol_trend"}
 
 
 def render(chart_id: str, args: Dict[str, str], period: Optional[Period], highlight: Optional[str],
-           compare_shift: Optional[int] = None) -> List[str]:
-    """チャートを描画する。画面に添える説明（期間の解釈・強調の内容）を返す。"""
+           compare_shift: Optional[int] = None, figs: Optional[list] = None,
+           errors: Optional[list] = None) -> List[str]:
+    """チャートを描画する。画面に添える説明（期間の解釈・強調の内容）を返す。描画の失敗は errors に入れる（ログ用）。"""
     a = _analytics()
     available = a.dailyReportAnalysisUtils.get_month_list()
     notes: List[str] = []
@@ -230,10 +231,12 @@ def render(chart_id: str, args: Dict[str, str], period: Optional[Period], highli
 
     hl_notes: List[str] = []
     try:
-        with intercept(highlight, hl_notes):
+        with intercept(highlight, hl_notes, figs):
             RENDERERS[chart_id](a, args, ctx)
     except Exception as e:  # noqa: BLE001
-        st.error(f"描画でエラーが発生しました: {e}")
+        st.error("グラフを作れませんでした。期間や条件を変えて、もう一度質問してください。")
+        if errors is not None:
+            errors.append(f"{type(e).__name__}: {e}"[:300])
     notes.extend(ctx.notes)
     if highlight and highlight != "none":
         notes.append("強調: " + (" / ".join(hl_notes) if hl_notes else "このグラフでは強調できませんでした"))

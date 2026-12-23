@@ -33,19 +33,22 @@ class OpenAILLMAdapter:
     key_env = "OPENAI_API_KEY"
 
     def __init__(self, model: str = "gpt-6-luna", effort: str = "low", max_output_tokens: int = 2048,
-                 post: Optional[Post] = None, api_key: Optional[str] = None):
+                 post: Optional[Post] = None, api_key: Optional[str] = None,
+                 extra_tools: Optional[List[Dict[str, Any]]] = None, extra_instructions: str = "",
+                 allow_ask_back: bool = True):
         self.model = model
         self.effort = effort
         self.max_output_tokens = max_output_tokens
         self._post = post or http_post
         self._api_key = api_key
-        self._tools = to_responses_tools(c.build_tools())
+        self._tools = to_responses_tools(c.build_tools(allow_ask_back)) + list(extra_tools or [])
+        self._instructions = c.llm_system_prompt(allow_ask_back) + extra_instructions
 
     def build_request(self, row: Dict[str, Any], with_none: bool = False, seed: Optional[int] = None) -> Dict[str, Any]:
         # 必ず関数を呼ばせる（ask_back / reject も用意してある）。思考は effort で最小にする。
         return {
             "model": self.model,
-            "instructions": c.LLM_SYSTEM_PROMPT,
+            "instructions": self._instructions,
             "input": c.build_user_message(row["question"], row["previous_request"]),
             "tools": self._tools,
             "tool_choice": "required",

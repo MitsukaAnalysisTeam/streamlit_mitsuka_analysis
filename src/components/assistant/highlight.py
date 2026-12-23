@@ -87,11 +87,14 @@ def apply_highlight(fig: go.Figure, kind: str) -> Optional[str]:
 
 
 @contextmanager
-def intercept(kind: Optional[str], notes: List[str]):
-    """この間に st.plotly_chart へ渡る図に強調を足し、説明を notes に集める。（デモ用。1 セッションずつの実行を前提）"""
+def intercept(kind: Optional[str], notes: List[str], figs: Optional[list] = None):
+    """この間に st.plotly_chart へ渡る図に強調を足し、説明を notes に集める。figs を渡すと図そのものも集める
+    （文章回答の数値の元にする）。1 セッションずつの実行を前提。"""
     original = st.plotly_chart
 
     def patched(fig, *args, **kwargs):
+        if figs is not None:
+            figs.append(fig)
         desc = apply_highlight(fig, kind)
         if desc:
             notes.append(desc)
