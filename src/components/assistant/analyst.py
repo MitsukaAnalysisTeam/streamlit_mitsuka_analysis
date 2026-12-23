@@ -141,9 +141,10 @@ def answer_with_data(
     today = today or date.today()
     months = sorted(((int(y), int(m)) for y, ms in ctx.df_dic.items() for m in ms), key=lambda t: t)
     available = f"{months[0][0]}年{months[0][1]}月〜{months[-1][0]}年{months[-1][1]}月（営業した日のみ）" if months else "（なし）"
+    if ctx.today is None:
+        ctx.today = today
     facts = f"今日は {today.year}年{today.month}月{today.day}日。データは {available}"  # 数値の照合に使う（指示文の例の数値は使わない）
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-    send = post or (lambda url, h, b: http_post(url, h, b, retries=SEND_RETRIES, timeout=SEND_TIMEOUT))
     body: Dict[str, Any] = {
         "model": model,
         "instructions": system_prompt(today, available) + (CATALOG_INSTRUCTIONS if catalog else ""),
@@ -160,10 +161,16 @@ def answer_with_data(
     try:
         t_start = time.monotonic()
         for _ in range(MAX_STEPS):
-            if time.monotonic() - t_start > DEADLINE_SEC:
+            left = DEADLINE_SEC - (time.monotonic() - t_start)
+            if left < 5:
                 info["error"] = f"{DEADLINE_SEC}秒を過ぎたため打ち切りました"
                 break
-            resp = send(RESPONSES_URL, headers, body)
+            if post is not None:
+                resp = post(RESPONSES_URL, headers, body)
+            else:
+                # 待ちは残り時間まで。再試行しても締め切りに収まるときだけ再試行する（1問が締め切りを大きく超えないように）
+                wait = min(SEND_TIMEOUT, left)
+                resp = http_post(RESPONSES_URL, headers, body, retries=SEND_RETRIES if left > 2 * wait + 2 else 0, timeout=wait)
             info["steps"] += 1
             u = resp.get("usage") or {}
             info["usage"]["input_tokens"] += u.get("input_tokens") or 0

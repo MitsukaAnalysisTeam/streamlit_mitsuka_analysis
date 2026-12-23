@@ -84,6 +84,15 @@ def test_number_check_normalizes_formats_and_units():
     assert u("2つの期間で3位", src) == []
 
 
+def test_number_check_accepts_rounded_ratios_and_compound_yen():
+    import json
+    from src.components.assistant.narrate import unsupported_numbers as u
+    src = [json.dumps({"比": 1.95, "率": 30.2, "額": 12000, "売上": 1225000}, ensure_ascii=False)]
+    assert u("約2倍で、3割にあたる1万2千円", src) == []
+    assert u("約123万円", src) == []        # 122.5 は四捨五入で 123
+    assert u("7割", src) == ["7"] and u("3万4千円", src) == ["34000"]
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     for name, fn in tests:

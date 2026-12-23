@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -40,6 +41,7 @@ class DataContext:
     datasets: Dict[str, pd.DataFrame] = field(default_factory=dict)
     figures: List[Any] = field(default_factory=list)
     tables: List[Tuple[str, pd.DataFrame]] = field(default_factory=list)  # 画面にそのまま見せる表（題名, 表）
+    today: Optional[date] = None  # 基準値で「まだ終わっていない月」を決める日。None なら今日（テストやベンチマークで固定する）
 
     def add(self, df: pd.DataFrame, lines: List[str], **extra: Any) -> Dict[str, Any]:
         """表を保存し、LLM に返す結果（dataset_id・列・行・説明）を作る。"""
@@ -314,7 +316,7 @@ def demand_baseline(ctx: DataContext, unit: str) -> Dict[str, Any]:
     guests = bl.guests_by_day(ctx.df_dic)
     if guests.empty:
         raise ValueError("日報のデータがありません")
-    last = bl.last_month(guests)
+    last = bl.last_month(guests, ctx.today)
     head = f"基準値（予測モデルではなく、実績の平均）。データは{last[0]}年{last[1]}月まで"
     if unit == "時間":
         if ctx.hourly_loader is None or ctx.order_loader is None:

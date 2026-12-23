@@ -78,8 +78,9 @@ def figure_facts(figs: Iterable[Any]) -> List[str]:
 
 _NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _NUM_UNIT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(万|千|億|割|倍)?")
+_MAN_SEN = re.compile(r"(\d+)万(\d)千")  # 「1万2千円」は 12000 として扱う
 _SMALL_OK = {str(i) for i in range(0, 11)}  # 「2つの月」「3位」などは許す（「8万円」「3割」「5倍」は許さない）
-_SCALE = {"万": 10_000, "千": 1_000, "億": 100_000_000}
+_SCALE = {"万": 10_000, "千": 1_000, "億": 100_000_000, "倍": 1}
 
 
 def _canon(num: str) -> str:
@@ -105,23 +106,36 @@ def _values(allowed: set) -> List[float]:
     return out
 
 
+def _rounds_to(values: List[float], n: str, scale: float) -> bool:
+    """もとの値のどれかを scale で割り、n と同じ桁で四捨五入すると n になるか（「約123万円」「約2倍」）。"""
+    digits = len(n.split(".")[1]) if "." in n else 0
+    half = 0.5 * 10 ** -digits + 1e-9
+    return any(abs(v / scale - float(n)) <= half for v in values)
+
+
 def unsupported_numbers(text: str, allowed_sources: Iterable[str]) -> List[str]:
     """text の数値のうち、事実リスト（や質問文）にないものを返す。空なら照合に通った。
-    「123.5万円」のような万・千・億の数は、もとの値を丸めたものと照合する。万・千・億・割・倍が付いた数は、小さくても自動では許さない。"""
+    万・千・億・倍の数は、もとの値を丸めたものと照合する。割は、もとの値（%）を 10 で割って丸めたものと照合する。
+    単位が付いた数は、小さくても自動では許さない。"""
     allowed: set = set()
     for s in allowed_sources:
         allowed |= _numbers(s)
-    values = None
+    values = _values(allowed)
     bad = set()
-    for m in _NUM_UNIT.finditer(unicodedata.normalize("NFKC", text)):
+    text = unicodedata.normalize("NFKC", text)
+    for m in _MAN_SEN.finditer(text):
+        n = str(int(m[1]) * 10_000 + int(m[2]) * 1_000)
+        if not _rounds_to(values, str(int(n) // 1000), 1_000):
+            bad.add(n)
+    text = _MAN_SEN.sub(" ", text)
+    for m in _NUM_UNIT.finditer(text):
         n, unit = _canon(m.group(1)), m.group(2)
         if n in allowed or (not unit and n in _SMALL_OK):
             continue
-        if unit in _SCALE:
-            values = _values(allowed) if values is None else values
-            digits = len(n.split(".")[1]) if "." in n else 0
-            if any(round(v / _SCALE[unit], digits) == float(n) for v in values):
-                continue
+        if unit in _SCALE and _rounds_to(values, n, _SCALE[unit]):
+            continue
+        if unit == "割" and _rounds_to(values, n, 10):
+            continue
         bad.add(n)
     return sorted(bad)
 
