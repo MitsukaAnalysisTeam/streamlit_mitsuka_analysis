@@ -82,16 +82,27 @@ def parse_period(text: str, today: Optional[date] = None) -> Optional[Period]:
     today = today or date.today()
     now: Month = (today.year, today.month)
 
+    _TO = r"\s*(?:から|〜|~|-|ー)\s*"
+    m = re.search(r"(\d{4})年(\d{1,2})月" + _TO + r"(?:(\d{4})年)?(\d{1,2})月", t)
+    if m and 1 <= int(m[2]) <= 12 and 1 <= int(m[4]) <= 12:
+        start = (int(m[1]), int(m[2]))
+        end = (int(m[3]) if m[3] else start[0], int(m[4]))
+        if end < start and not m[3]:  # 「2025年11月から2月」は翌年の2月
+            end = (end[0] + 1, end[1])
+        if start <= end:
+            return _mk(start, end, "年月の範囲")
+
     m = re.search(r"(\d{4})年(\d{1,2})月", t)
-    if m:
+    if m and 1 <= int(m[2]) <= 12:
         ym = (int(m[1]), int(m[2]))
         return _mk(ym, ym, "年月の指定")
 
-    m = re.search(r"(\d{1,2})月?\s*(?:から|〜|~|-|ー)\s*(\d{1,2})月", t)
-    if m:
+    m = re.search(r"(\d{1,2})月?" + _TO + r"(\d{1,2})月", t)
+    if m and 1 <= int(m[1]) <= 12 and 1 <= int(m[2]) <= 12:
         a, b = int(m[1]), int(m[2])
-        year = now[0] if (now[0], b) <= now else now[0] - 1
-        return _mk((year, a), (year, b), "月の範囲")
+        end_year = now[0] if (now[0], b) <= now else now[0] - 1
+        start_year = end_year - 1 if a > b else end_year  # 「11月から2月」は年をまたぐ
+        return _mk((start_year, a), (end_year, b), "月の範囲")
 
     m = re.search(r"(去年|昨年|今年|一昨年)\s*の?\s*(春|夏|秋|冬|(\d{1,2})月)?", t)
     if m:
@@ -116,7 +127,7 @@ def parse_period(text: str, today: Optional[date] = None) -> Optional[Period]:
 
     m = re.search(r"(?:直近|ここ|過去|最近)(\d{1,2})\s*(?:か|ヶ|ケ|カ)?月", t)
     if m:
-        n = int(m[1])
+        n = max(1, int(m[1]))
         return _mk(shift(now, -(n - 1)), now, f"直近{n}か月")
 
     m = re.search(r"(春|夏|秋|冬)", t)
@@ -138,7 +149,7 @@ def clamp_to_available(period: Period, available: List[str]) -> Tuple[Month, Mon
     first, last = min(keys), max(keys)
     start, end = max(period.start, first), min(period.end, last)
     note = None
-    if period.end < first or period.start > last:
+    if period.end < first or period.start > last or start > end:
         start = end = last
         note = f"{period.label} はデータがないため、最新の {_fmt(last)} を使います"
     elif (start, end) != (period.start, period.end):

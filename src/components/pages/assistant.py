@@ -8,8 +8,11 @@
 """
 from __future__ import annotations
 
+import re
+import threading
 import time
-from typing import Any, Dict, List
+from collections import deque
+from typing import Any, Deque, Dict, List
 
 import pandas as pd
 import streamlit as st
@@ -40,6 +43,40 @@ REJECT_HELP = "お店のデータ（売上・客数・客単価、時間別・�
 
 _TEXT = "assistant_question"
 _RESULT = "assistant_result"
+_HISTORY = "assistant_asked_at"
+
+MAX_CHARS = 300  # 質問の長さの上限（長い文で1問の費用が膨らまないように）
+# 質問の回数の上限（費用を膨らませないため）。1人（ブラウザのセッション）ごとと、アプリ全体の両方で見る
+PER_SESSION, PER_APP, WINDOW_SEC = 5, 30, 60
+_app_asked: Deque[float] = deque()
+_app_lock = threading.Lock()
+
+
+def _too_many_requests() -> bool:
+    """直近 WINDOW_SEC 秒の質問が上限に達していれば True。達していなければ、今回の分を数えて False。"""
+    now = time.time()
+    mine = [t for t in st.session_state.get(_HISTORY, []) if now - t < WINDOW_SEC]
+    with _app_lock:
+        while _app_asked and now - _app_asked[0] >= WINDOW_SEC:
+            _app_asked.popleft()
+        if len(mine) >= PER_SESSION or len(_app_asked) >= PER_APP:
+            st.session_state[_HISTORY] = mine
+            return True
+        _app_asked.append(now)
+    st.session_state[_HISTORY] = mine + [now]
+    return False
+
+
+_MD_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_URL = re.compile(r"(?:https?://|www\.)\S+", re.I)
+
+
+def safe_markdown(text: str) -> str:
+    """回答文・質問文から、画像・リンク・URL を外す（外部への読み込みやリンクを出さない。答えにリンクは要らない）。"""
+    text = _MD_IMAGE.sub("", text or "")
+    text = _MD_LINK.sub(r"\1", text)
+    return _URL.sub("（リンクは省略）", text)
 
 
 # ---------------------------------------------------------------- 入力
@@ -62,7 +99,7 @@ def _input_area() -> None:
         for i, (group, examples) in enumerate(EXAMPLES.items()):
             st.pills(group, examples, key=f"assistant_ex_{i}", on_change=_use_example, args=(f"assistant_ex_{i}",))
     with st.form("assistant_form", border=False):
-        st.text_area("質問", key=_TEXT, height=90, placeholder="例: 先月のランチの売上を円グラフで",
+        st.text_area("質問", key=_TEXT, height=90, max_chars=MAX_CHARS, placeholder="例: 先月のランチの売上を円グラフで",
                      help="1回の質問で、1つのことを聞いてください。前の質問は引き継ぎません。")
         cols = st.columns([1, 3])
         submitted = cols[0].form_submit_button("質問する", type="primary", width="stretch")
@@ -70,9 +107,12 @@ def _input_area() -> None:
     with st.expander("うまく答えてもらうコツ・答えられないこと"):
         st.markdown(TIPS)
     if submitted:
-        question = (st.session_state.get(_TEXT) or "").strip()
+        question = (st.session_state.get(_TEXT) or "").strip()[:MAX_CHARS]
         if not question:
             st.warning("質問を入力してください。")
+            return
+        if _too_many_requests():
+            st.warning(f"短い時間に質問が集中しています。{WINDOW_SEC}秒ほど待ってから、もう一度質問してください。")
             return
         t0 = time.time()
         with st.spinner("質問を読み取って、答えを考えています…"):
@@ -104,7 +144,7 @@ def _show_chart(r: Dict[str, Any]) -> Dict[str, Any]:
             r["text"], r["text_info"] = narrate(r["question"], facts, notes)
         r["notes"], r["errors"] = notes, errors
     with text_box:
-        st.markdown(r["text"])
+        st.markdown(safe_markdown(r["text"]))
         if r["text_info"]["source"] == "template" and facts:
             st.caption("文章をうまくまとめられなかったため、グラフから読み取った数値をそのまま表示しています。")
     if facts:
@@ -125,7 +165,7 @@ def _show_data(r: Dict[str, Any]) -> Dict[str, Any]:
     if "text" not in r:  # 答え方を決めたときに、集計と文章はできている
         r["text"], r["text_info"] = r["decision"].data_answer
     info = r["text_info"]
-    st.markdown(r["text"])
+    st.markdown(safe_markdown(r["text"]))
     if info["source"] == "template" and info["results"]:
         st.caption("文章をうまくまとめられなかったため、集計した数値をそのまま表示しています。")
     for i, fig in enumerate(info["figures"]):
@@ -198,7 +238,7 @@ def _result_area() -> None:
     st.divider()
     with st.container(border=True):
         st.caption("質問")
-        st.markdown(f"> {r['question']}")
+        st.markdown("> " + safe_markdown(r["question"]).replace("\n", "\n> "))
         if d.action == "chart":
             shown = _show_chart(r)
         elif d.action == "data":

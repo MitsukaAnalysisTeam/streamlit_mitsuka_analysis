@@ -67,6 +67,29 @@ def test_clamp():
     assert clamp_to_available(r, avail)[:2] == ((2026, 9), (2026, 10))  # 終わりだけ最新月に収まる
 
 
+def test_month_range_across_new_year():
+    # 基準日 2026-11-05。「11月から2月」は 2025年11月〜2026年2月（逆にならない）
+    assert p("11月から2月の売上") == ((2025, 11), (2026, 2))
+    assert p("12月〜2月のラーメン") == ((2025, 12), (2026, 2))
+    assert p("3月から5月") == ((2026, 3), (2026, 5))
+
+
+def test_year_month_range():
+    assert p("2025年3月から2025年5月の売上") == ((2025, 3), (2025, 5))
+    assert p("2024年12月〜2025年2月") == ((2024, 12), (2025, 2))
+    assert p("2025年11月から2月") == ((2025, 11), (2026, 2))
+
+
+def test_recent_zero_months_is_not_reversed():
+    assert p("直近0か月") == ((2026, 11), (2026, 11))
+
+
+def test_clamp_never_returns_reversed_range():
+    from src.components.assistant.period import Period
+    start, end, note = clamp_to_available(Period((2026, 3), (2026, 1), "x"), ["2025_1", "2026_10"])
+    assert start <= end and note
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     for name, fn in tests:

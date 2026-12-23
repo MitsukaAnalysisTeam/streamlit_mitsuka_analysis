@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import threading
 from contextlib import contextmanager
 from typing import List, Optional
 
@@ -86,22 +87,42 @@ def apply_highlight(fig: go.Figure, kind: str) -> Optional[str]:
     return text
 
 
+# 強調の対象は、いま描いている実行スレッドの分だけ。Streamlit はセッションごとに別のスレッドでスクリプトを動かすので、
+# st.plotly_chart の包み込みは一度だけ入れて外さず、スレッドごとの状態を見て、強調するかを決める
+# （包み込みの付け外しをすると、同時に使う人の間で、強調や図の横取りが混ざる）
+_local = threading.local()
+_install_lock = threading.Lock()
+
+
+def _install() -> None:
+    with _install_lock:
+        if getattr(st.plotly_chart, "_assistant_wrapped", False):
+            return
+        original = st.plotly_chart
+
+        def wrapped(fig, *args, **kwargs):
+            state = getattr(_local, "state", None)
+            if state is not None:
+                kind, notes, figs = state
+                if figs is not None:
+                    figs.append(fig)
+                desc = apply_highlight(fig, kind)
+                if desc:
+                    notes.append(desc)
+            return original(fig, *args, **kwargs)
+
+        wrapped._assistant_wrapped = True
+        st.plotly_chart = wrapped
+
+
 @contextmanager
 def intercept(kind: Optional[str], notes: List[str], figs: Optional[list] = None):
-    """この間に st.plotly_chart へ渡る図に強調を足し、説明を notes に集める。figs を渡すと図そのものも集める
-    （文章回答の数値の元にする）。1 セッションずつの実行を前提。"""
-    original = st.plotly_chart
-
-    def patched(fig, *args, **kwargs):
-        if figs is not None:
-            figs.append(fig)
-        desc = apply_highlight(fig, kind)
-        if desc:
-            notes.append(desc)
-        return original(fig, *args, **kwargs)
-
-    st.plotly_chart = patched
+    """この間に（このスレッドで）st.plotly_chart へ渡る図に強調を足し、説明を notes に集める。
+    figs を渡すと図そのものも集める（文章回答の数値の元にする）。"""
+    _install()
+    prev = getattr(_local, "state", None)
+    _local.state = (kind, notes, figs)
     try:
         yield
     finally:
-        st.plotly_chart = original
+        _local.state = prev

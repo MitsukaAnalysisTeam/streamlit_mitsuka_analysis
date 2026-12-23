@@ -208,6 +208,50 @@ def test_answer_with_data_survives_api_error():
     assert info["source"] == "template" and "down" in info["error"]
 
 
+def test_select_rows_on_empty_table_is_an_error_not_a_crash():
+    ctx = _ctx()
+    ctx.datasets["empty"] = pd.DataFrame()
+    r = dt.run_tool(ctx, "select_rows", {"dataset_id": "empty", "sort_by": "", "descending": True,
+                                         "filter_column": "", "keep_values": [], "top_n": 5})
+    assert "error" in r and "空" in r["error"]
+
+
+def test_run_tool_catches_unexpected_errors():
+    def boom(*a, **k):
+        raise IndexError("boom")
+    ctx = DataContext(DF, menu_loader=boom)
+    r = dt.run_tool(ctx, "menu_totals", {"source": "ramen", "slot": "昼", "mode": "販売数", "start": "2025_12", "end": "2025_12", "top_n": 5})
+    assert "error" in r
+
+
+def test_closed_month_counts_as_missing():
+    df = _df(3, 0, 0)
+    ctx = DataContext({"2025": {"12": df}, "2026": {"1": _df(20, 50_000, 60)}})
+    r = dt.compare_periods(ctx, a_start="2025_12", a_end="2025_12", a_label="前", b_start="2026_01", b_end="2026_01", b_label="後")
+    assert r["diff"] is None and "データがありません" in r["lines"][0]  # 落ちずに「データなし」と伝える
+
+
+def test_draw_chart_strips_html_from_title():
+    ctx = _ctx()
+    ctx.datasets["t"] = pd.DataFrame({"月": ["1月", "2月"], "売上": [1, 2]})
+    dt.draw_chart(ctx, "t", "bar", "月", ["売上"], '<a href="https://evil.example">見て</a>' + "あ" * 100, "none")
+    title = ctx.figures[-1].layout.title.text
+    assert "<" not in title and "evil" not in title and len(title) <= 60
+
+
+def test_number_check_does_not_trust_numbers_in_the_prompt():
+    post, _ = _scripted("後の売上は73.1万円です。")  # 73.1 は指示文の例にだけある数値
+    text, info = answer_with_data("売上の差は？", _ctx(), api_key="k", today=date(2026, 12, 3), post=post)
+    assert info["source"] == "template" and "73.1" in info["unsupported"]
+
+
+def test_incomplete_response_is_not_shown():
+    def post(url, headers, body):
+        return {"id": "r1", "status": "incomplete", "output": [{"type": "message", "content": [{"type": "output_text", "text": "売上は"}]}]}
+    text, info = answer_with_data("q", _ctx(), api_key="k", post=post)
+    assert info["source"] == "template" and "途中" in info["error"]
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     for name, fn in tests:

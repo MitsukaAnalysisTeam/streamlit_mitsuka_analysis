@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import uuid
 from datetime import datetime
@@ -58,16 +59,26 @@ def _sheet_id() -> str:
     return sid
 
 
+_KEY_LIKE = re.compile(r"\b(?:sk|ts)-[A-Za-z0-9_\-*.…]{6,}")
+_HTTP_BODY = re.compile(r"(\b\d{3}\b[^:\n]*?)\s+https?://\S+\s*::.*", re.S)
+
+
+def redact(text: str) -> str:
+    """ログに残す文から、API の応答本文と鍵らしき文字列を除く（エラー文に、一部を伏せた鍵などが入ることがある）。"""
+    return _KEY_LIKE.sub("[鍵は省略]", _HTTP_BODY.sub(r"\1", text))
+
+
 def _cell(v: Any) -> Any:
     if v is None:
         return ""
     if isinstance(v, (dict, list, tuple)):
-        return json.dumps(v, ensure_ascii=False)
-    return v
+        v = json.dumps(v, ensure_ascii=False)
+    return redact(v) if isinstance(v, str) else v
 
 
 def _write_local(name: str, record: Dict[str, Any]) -> None:
     LOCAL_DIR.mkdir(parents=True, exist_ok=True)
+    record = {k: redact(v) if isinstance(v, str) else v for k, v in record.items()}
     with open(LOCAL_DIR / f"{name}.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
 

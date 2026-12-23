@@ -67,6 +67,9 @@ def decide(question: str, llm_key: Optional[str] = None, ctx=None,
         d.usage["llm_in"] += info["usage"].get("input_tokens") or 0
         d.usage["llm_out"] += info["usage"].get("output_tokens") or 0
         final = info.get("final") or {"action": "data"}
+        if final.get("action") == "data" and info.get("error") and not info.get("calls"):
+            # 1回もツールを呼べずに失敗した（通信エラー・キーの誤りなど）。集計の答えではなく、エラーとして扱う
+            raise RuntimeError(info["error"])
         d.route.append(f"llm:{final.get('action')}")
         if final.get("action") == "run":
             if final.get("invalid") or final.get("chart_id") not in CATALOG:

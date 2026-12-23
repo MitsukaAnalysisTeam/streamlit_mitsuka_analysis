@@ -58,7 +58,7 @@ def latest_feedback(fb: pd.DataFrame) -> pd.DataFrame:
     """受付IDごとに、最後の評価（理由つきの行があればそれ）を1行にまとめる。"""
     if fb.empty:
         return pd.DataFrame(columns=["受付ID", "評価", "理由", "コメント"])
-    fb = fb.fillna("").sort_values("日時")
+    fb = fb.reindex(columns=list(dict.fromkeys([*logbook.FEEDBACK_COLUMNS, *fb.columns]))).astype(object).fillna("").sort_values("日時")
     return fb.groupby("受付ID").agg(評価=("評価", "last"), 理由=("理由", lambda s: "、".join(x for x in s if x)),
                                    コメント=("コメント", lambda s: " / ".join(x for x in s if x))).reset_index()
 

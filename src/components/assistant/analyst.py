@@ -20,6 +20,10 @@ from adapters.openai_llm import to_responses_tools  # noqa: E402
 
 RESPONSES_URL = "https://api.openai.com/v1/responses"
 MAX_STEPS = 8
+# 1問あたりの入力トークンの上限。ふつうの集計の質問は 2〜5万。超えたら、それまでの集計で打ち切る（費用を膨らませない）
+MAX_INPUT_TOKENS = 200_000
+# 本番の API 呼び出し: 再試行は1回、1回の待ちは40秒まで（1問が長く画面を固めないように）
+SEND_RETRIES, SEND_TIMEOUT = 1, 40
 
 # 「LLM だけ」の構成で、用意されたグラフ（カタログ）も LLM に選ばせるときの、追加のツールと指示
 CATALOG_TOOLS = to_responses_tools(c.build_tools(allow_ask_back=False))  # グラフごとのツール + reject
@@ -135,8 +139,9 @@ def answer_with_data(
     today = today or date.today()
     months = sorted(((int(y), int(m)) for y, ms in ctx.df_dic.items() for m in ms), key=lambda t: t)
     available = f"{months[0][0]}年{months[0][1]}月〜{months[-1][0]}年{months[-1][1]}月（営業した日のみ）" if months else "（なし）"
+    facts = f"今日は {today.year}年{today.month}月{today.day}日。データは {available}"  # 数値の照合に使う（指示文の例の数値は使わない）
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-    send = post or http_post
+    send = post or (lambda url, h, b: http_post(url, h, b, retries=SEND_RETRIES, timeout=SEND_TIMEOUT))
     body: Dict[str, Any] = {
         "model": model,
         "instructions": system_prompt(today, available) + (CATALOG_INSTRUCTIONS if catalog else ""),
@@ -158,9 +163,15 @@ def answer_with_data(
             info["usage"]["input_tokens"] += u.get("input_tokens") or 0
             info["usage"]["output_tokens"] += u.get("output_tokens") or 0
             calls = [i for i in resp.get("output", []) if i.get("type") == "function_call"]
+            if not calls and resp.get("status") == "incomplete":
+                info["error"] = "LLM の応答が途中で切れました"  # 途中で切れた文は出さず、集計結果の定型文にする
+                break
+            if calls and info["usage"]["input_tokens"] > MAX_INPUT_TOKENS:
+                info["error"] = f"入力トークンが上限（{MAX_INPUT_TOKENS:,}）を超えたため打ち切りました"
+                break
             if not calls:
                 text = _text_of(resp)
-                bad = unsupported_numbers(text, [question, body["instructions"], json.dumps(info["results"], ensure_ascii=False)])
+                bad = unsupported_numbers(text, [question, facts, json.dumps(info["results"], ensure_ascii=False)])
                 if bad and not retried and text:
                     # 照合に落ちたら、何が違うかを伝えて、1回だけ書き直させる
                     retried = True
@@ -198,7 +209,7 @@ def answer_with_data(
         info["error"] = info["error"] or "LLM が文章を返しませんでした"
         return template_answer(info["results"]), info
 
-    sources = [question, body["instructions"], json.dumps(info["results"], ensure_ascii=False)]
+    sources = [question, facts, json.dumps(info["results"], ensure_ascii=False)]
     bad = unsupported_numbers(text, sources)
     if bad:
         info["unsupported"] = bad

@@ -88,3 +88,73 @@ def test_local_log_and_report(tmp_path=None):
         assert bad.set_index("受付ID").loc["a", "コメント"] == "夜だけ見たい"
     finally:
         logbook.LOCAL_DIR, logbook._sheet_id = orig_dir, orig_sid
+
+
+def test_api_failure_is_an_error_not_a_data_answer():
+    from src.components.assistant.analyst import answer_with_data
+
+    def boom(*a, **k):
+        raise RuntimeError("401 Unauthorized https://api.openai.com/v1/responses :: sk-proj-****abcd")
+
+    def fn(question, ctx, api_key=None, catalog=False):
+        return answer_with_data(question, ctx, api_key=api_key, catalog=catalog, post=boom)
+
+    from test_analyst import _ctx
+    d = pipeline.decide("先月の売上", llm_key="y", ctx=_ctx(), answer=fn)
+    assert d.action == "error" and "401" in d.reason
+
+
+def test_log_cells_hide_keys_and_response_bodies():
+    from src.components.assistant.logbook import _cell
+    cell = _cell("RuntimeError: 401 Unauthorized https://api.openai.com/v1/responses :: {\"message\": \"key sk-proj-****abcd\"}")
+    assert cell == "RuntimeError: 401 Unauthorized"
+    assert "sk-" not in _cell({"e": "timeout sk-proj-AbCdEf123456"})
+
+
+def test_highlight_only_applies_to_the_current_thread():
+    import threading
+    import plotly.graph_objects as go
+    import streamlit as st
+    from src.components.assistant import highlight as h
+
+    drawn = []
+    saved = st.plotly_chart
+    try:
+        st.plotly_chart = lambda fig, *a, **k: drawn.append(fig)
+        a_notes, a_figs = [], []
+        inside, other_done = threading.Event(), threading.Event()
+
+        def a():
+            with h.intercept("max", a_notes, a_figs):
+                inside.set()
+                other_done.wait()
+                st.plotly_chart(go.Figure(go.Bar(x=["a", "b"], y=[1, 3])))
+
+        def b():
+            inside.wait()
+            st.plotly_chart(go.Figure(go.Bar(x=["x"], y=[5])))
+            other_done.set()
+
+        ts = [threading.Thread(target=a), threading.Thread(target=b)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        st.plotly_chart(go.Figure(go.Bar(x=["z"], y=[1])))  # 終わったあとは横取りしない
+        assert len(a_figs) == 1 and a_notes and len(drawn) == 3
+        assert not drawn[0].layout.annotations and not drawn[0].layout.shapes  # 別スレッドの図には強調をつけない
+    finally:
+        st.plotly_chart = saved
+
+
+def test_safe_markdown_removes_links_and_images():
+    from src.components.pages.assistant import safe_markdown
+    out = safe_markdown("売上 ![x](https://evil.example/?d=1) [ここ](https://evil.example) https://a.b/c")
+    assert "evil" not in out and "https" not in out and "ここ" in out
+
+
+def test_log_report_handles_feedback_without_reason_columns():
+    import pandas as pd
+    import assistant_log_report as rep
+
+    fb = pd.DataFrame([{"受付ID": "A", "日時": "2026-12-01", "評価": "役に立った"}])  # 理由・コメントの列が無い
+    out = rep.latest_feedback(fb)
+    assert list(out["受付ID"]) == ["A"] and out.loc[0, "理由"] == ""

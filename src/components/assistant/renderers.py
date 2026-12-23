@@ -205,6 +205,8 @@ RENDERERS: Dict[str, Callable] = {
 
 # 期間を使わず、全期間を見るチャート
 _ALL_PERIOD = {"monthly_sum", "monthly_mean", "yearly_bar", "alcohol_trend"}
+# 1か月分だけを描くチャート（複数月の期間では、最後の月を描く）
+_SINGLE_MONTH = {"daily_bar", "hourly_bar", "hourly_compare", "lunch_pie"}
 
 
 def render(chart_id: str, args: Dict[str, str], period: Optional[Period], highlight: Optional[str],
@@ -226,6 +228,8 @@ def render(chart_id: str, args: Dict[str, str], period: Optional[Period], highli
         notes.append(f"期間: {period.label}")
         if note:
             notes.append(note)
+        if chart_id in _SINGLE_MONTH and ctx.start != ctx.end:
+            notes.append(f"このグラフは1か月ずつ表示するため、期間の最後の {ctx.end[0]}年{ctx.end[1]}月 だけを表示しています")
     if chart_id in _ALL_PERIOD:
         notes = ["このグラフは全期間を表示します（期間の指定は使いません）"]
 

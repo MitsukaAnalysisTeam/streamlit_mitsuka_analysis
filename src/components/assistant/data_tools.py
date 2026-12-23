@@ -99,7 +99,8 @@ def _month_df(df_dic, ym: Month) -> Optional[pd.DataFrame]:
     if df is None or df.empty:
         return None
     sales = pd.to_numeric(df["1日総売上"], errors="coerce")
-    return df[sales.fillna(0) > 0]  # 営業した日だけ
+    open_days = df[sales.fillna(0) > 0]  # 営業した日だけ
+    return None if open_days.empty else open_days  # 全休の月は「データなし」と同じに扱う
 
 
 def month_stats(df: pd.DataFrame) -> Dict[str, Any]:
@@ -548,6 +549,8 @@ def select_rows(ctx: DataContext, dataset_id: str, sort_by: str, descending: boo
     df = ctx.datasets.get(dataset_id)
     if df is None:
         raise ValueError(f"dataset_id がありません: {dataset_id!r}（取得済み: {list(ctx.datasets)}）")
+    if df.empty or len(df.columns) == 0:
+        raise ValueError(f"{dataset_id} は空の表なので、選べる行がありません")
     if keep_values:
         if filter_column not in df:
             raise ValueError(f"列がありません: {filter_column!r}（列: {list(df.columns)}）")
@@ -577,6 +580,7 @@ def draw_chart(ctx: DataContext, dataset_id: str, chart_type: str, x: str, ys: L
     df = ctx.datasets.get(dataset_id)
     if df is None:
         raise ValueError(f"dataset_id がありません: {dataset_id!r}（取得済み: {list(ctx.datasets)}）")
+    title = re.sub(r"<[^>]*>", "", str(title))[:60]  # Plotly はタイトルの一部の HTML（リンクなど）を解釈するので、タグを外す
     fig = build_figure(df, chart_type, x, ys, title)
     note = apply_highlight(fig, highlight) if chart_type in ("bar", "pie") else None
     ctx.figures.append(fig)
@@ -683,6 +687,8 @@ def run_tool(ctx: DataContext, name: str, args: Dict[str, Any]) -> Dict[str, Any
         return fns[name](ctx, **args)
     except (ValueError, TypeError, KeyError) as e:
         return {"error": str(e)}
+    except Exception as e:  # noqa: BLE001  想定外の失敗でも、それまでの集計を捨てずに LLM に伝える
+        return {"error": f"{type(e).__name__}: {e}"[:300]}
 
 
 def make_menu_loader() -> MenuLoader:
