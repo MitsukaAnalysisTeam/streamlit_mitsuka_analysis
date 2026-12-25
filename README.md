@@ -43,6 +43,8 @@ analysis_streamlit/
 
 日報データ・ラーメン等のメニューカテゴリ別データは、いずれもGoogleスプレッドシートから直接取得しており、ローカルにCSVを置く運用はありません（旧`data/raw/`・`data/processed/`は削除済み）。
 
+各ページがどのスプレッドシート・フォルダ・JSONからデータを取得し、どう加工・利用しているかの一覧は [`docs/data_sources.md`](docs/data_sources.md) を参照してください。
+
 `utils/`・`charts/`のより詳しい構成・データの流れは、それぞれの`README.md`を参照してください。
 
 ## 画面構成（app.pyのサイドバーメニュー）
