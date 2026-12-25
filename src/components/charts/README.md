@@ -11,10 +11,13 @@ charts/ が そのデータを グラフに変換して表示する
 
 ## フォルダ一覧
 
-`../utils/`と同じ分け方（日報系／メニュー分析系）になっています。詳しい理由は[`../utils/README.md`](../utils/README.md)を参照してください。
+`../utils/`と同じ分け方（需要予測／日報系／メニュー分析系）になっています。詳しいデータ取得元は[`../../../docs/data_sources.md`](../../../docs/data_sources.md)、処理構造は[`../utils/README.md`](../utils/README.md)を参照してください。
 
 ```
 charts/
+├── demand_forecast/     # 麺の需要予測ページ用のグラフ
+│   └── DemandForecastCharts.py   日別の麺種別積み上げ棒グラフ・過去予測と実績の比較グラフ
+│
 ├── daily_report/        # 日報／時間別／年間分析ページ用のグラフ
 │   ├── DailyReportAnalysisCharts.py
 │   ├── HourlyReportAnalysisCharts.py
