@@ -16,6 +16,8 @@ SPREADSHEET_ID = "15rZWG1yYTFZ0bob-4IZVsAZJHtC-Qebgy7sNGPQmd2U"
 WORKSHEET_NAME = "需要予測"
 HISTORY_WORKSHEET_NAME = "予測履歴"   # 予測を出すたびの全行(予測日 × 対象日)
 ACTUALS_WORKSHEET_NAME = "販売実績"   # 商品別の販売数から出した、実際に使った玉数
+CHECKS_WORKSHEET_NAME = "入力チェック"  # 未登録メニュー・販売数の遅れ等の検知結果
+CHECKS_COLUMNS = ["run_date", "種類", "内容"]
 
 NOODLES = ["細麺", "中太麺", "平打ち麺"]
 TOTAL = "3種の合計"
@@ -84,6 +86,32 @@ def load_history() -> pd.DataFrame:
 def load_actuals() -> pd.DataFrame:
     """シート「販売実績」を読む。Mitsuka_ML_Model が商品別の販売数から玉数に直して書き出している。"""
     return actuals_frame(_read_values(ACTUALS_WORKSHEET_NAME))
+
+
+def checks_frame(values: list[list[str]]) -> pd.DataFrame:
+    """シート「入力チェック」の全セルを DataFrame にする。「問題なし」だけの行は除く。"""
+    if len(values) < 2 or "種類" not in values[0]:
+        return pd.DataFrame(columns=CHECKS_COLUMNS)
+    df = pd.DataFrame(values[1:], columns=values[0])
+    for c in df.columns:
+        df[c] = df[c].astype(str).str.strip()
+    df = df[(df["種類"] != "") & (df["種類"] != "問題なし")]
+    cols = [c for c in CHECKS_COLUMNS if c in df.columns]
+    return df[cols].reset_index(drop=True)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_checks() -> pd.DataFrame:
+    """シート「入力チェック」を読む。問題が無ければ空の DataFrame を返す。"""
+    return checks_frame(_read_values(CHECKS_WORKSHEET_NAME))
+
+
+def stale_forecast_days(df: pd.DataFrame, today) -> int:
+    """最新の forecast_date が営業日 today より何日古いかを返す(当日以降・不明なら 0)。"""
+    if df.empty or "forecast_date" not in df.columns or df["forecast_date"].isna().all():
+        return 0
+    days = (pd.Timestamp(today).normalize() - df["forecast_date"].max().normalize()).days
+    return max(0, int(days))
 
 
 def actuals_frame(values: list[list[str]]) -> pd.DataFrame:

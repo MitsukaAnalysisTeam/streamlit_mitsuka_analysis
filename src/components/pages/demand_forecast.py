@@ -9,7 +9,7 @@ import streamlit as st
 from src.components.charts.demand_forecast.DemandForecastCharts import DemandForecastCharts, date_label
 from src.components.utils.demand_forecast.DemandForecastUtils import (
     FORECAST_HORIZON_BD, NOODLES, ORDER_LOTS, TOTAL, accuracy, backtest, business_today, load_actuals,
-    load_forecast, load_history, period_total, recommend_order, upcoming,
+    load_checks, load_forecast, load_history, period_total, recommend_order, stale_forecast_days, upcoming,
 )
 
 DEFAULT_DAYS = 3
@@ -31,6 +31,15 @@ def show():
         f"予測は、予測を出した日の翌営業日から{FORECAST_HORIZON_BD}営業日先(約2週間)までです。"
         f"「いつから」を遅くすると、そのぶん選べる日数が減ります。最終更新: {updated}"
     )
+
+    stale = stale_forecast_days(df, today)
+    if stale > 0:
+        st.warning(f"予測が {updated} から更新されていません（{stale}日遅れ）。毎日の自動実行を確認してください。")
+
+    checks = load_checks()
+    if not checks.empty:
+        with st.expander(f"⚠️ 入力データの確認事項（{len(checks)}件）"):
+            st.markdown("\n".join(f"- **{r['種類']}**: {r.get('内容', '')}" for _, r in checks.iterrows()))
 
     labels = [date_label(d) for d in df["target_date"]]
     col_start, col_days = st.columns([1, 2])

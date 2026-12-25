@@ -8,8 +8,8 @@ import unittest
 import pandas as pd
 
 from src.components.utils.demand_forecast.DemandForecastUtils import (
-    TOTAL, accuracy, actuals_frame, backtest, business_today, period_total, recommend_order, round_to_step,
-    to_frame, upcoming, with_lead,
+    TOTAL, accuracy, actuals_frame, backtest, business_today, checks_frame, period_total, recommend_order,
+    round_to_step, stale_forecast_days, to_frame, upcoming, with_lead,
 )
 
 HEADER = ["target_date", "forecast_date", "actual_last_date", "細麺", "中太麺", "平打ち麺", "白味噌", "赤味噌"]
@@ -179,6 +179,52 @@ class TestBacktest(unittest.TestCase):
         # 細麺: 予測 40, 35.5 / 実績 44, 30 → ずれ 4 + 5.5、合計 75.5 vs 74
         self.assertAlmostEqual(acc["細麺"]["wape"], 9.5 / 74)
         self.assertAlmostEqual(acc["細麺"]["bias"], 75.5 / 74 - 1)
+
+
+
+
+class TestChecksFrame(unittest.TestCase):
+
+    def test_empty_or_missing_header_returns_empty(self):
+        self.assertTrue(checks_frame([]).empty)
+        self.assertTrue(checks_frame([["run_date", "種類", "内容"]]).empty)
+        self.assertTrue(checks_frame([["run_date", "内容"], ["2026-12-25", "foo"]]).empty)
+
+    def test_ok_only_is_filtered_out(self):
+        values = [
+            ["run_date", "種類", "内容"],
+            ["2026-12-25", "問題なし", ""],
+        ]
+        self.assertTrue(checks_frame(values).empty)
+
+    def test_anomalies_are_kept(self):
+        values = [
+            ["run_date", "種類", "内容"],
+            ["2026-12-25", "問題なし", ""],
+            ["2026-12-25", "未登録のメニュー", "新作味噌(5杯)"],
+            ["2026-12-25", "販売数の遅れ", "実績が41日前"],
+        ]
+        got = checks_frame(values)
+        self.assertEqual(len(got), 2)
+        self.assertEqual(got["種類"].tolist(), ["未登録のメニュー", "販売数の遅れ"])
+        self.assertEqual(got["内容"].tolist(), ["新作味噌(5杯)", "実績が41日前"])
+
+
+class TestStaleForecastDays(unittest.TestCase):
+
+    def test_same_or_future_date_is_zero(self):
+        df = pd.DataFrame({"forecast_date": pd.to_datetime(["2026-12-25"])})
+        self.assertEqual(stale_forecast_days(df, "2026-12-25"), 0)
+        self.assertEqual(stale_forecast_days(df, "2026-12-24"), 0)
+
+    def test_behind_date_returns_day_count(self):
+        df = pd.DataFrame({"forecast_date": pd.to_datetime(["2026-12-23", "2026-12-22"])})
+        self.assertEqual(stale_forecast_days(df, "2026-12-25"), 2)
+
+    def test_empty_or_nat_is_zero(self):
+        self.assertEqual(stale_forecast_days(pd.DataFrame(), "2026-12-25"), 0)
+        df = pd.DataFrame({"forecast_date": pd.to_datetime([None])})
+        self.assertEqual(stale_forecast_days(df, "2026-12-25"), 0)
 
 
 if __name__ == "__main__":
